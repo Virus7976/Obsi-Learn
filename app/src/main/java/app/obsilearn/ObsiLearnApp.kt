@@ -1,5 +1,6 @@
 package app.obsilearn
 
+import app.obsilearn.data.searchLessons
 import app.obsi.core.data.Transcripts
 
 import app.obsi.core.*
@@ -92,6 +93,7 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
     override fun onCreate() {
         super.onCreate()
         app.obsi.core.Brand.init(app.obsi.core.ObsiApp.Learn)
+        app.obsi.core.ObsiStart.onCreate(this)
         // The PDF library finds its own resource files through the app. It loads nothing until used.
         com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(applicationContext)
         app.obsi.core.share.SharedHighlights.source = ::sharedHighlights
@@ -102,7 +104,7 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
         app.obsi.core.share.SharedSearch.source = { q ->
             val videos = library.videos.value
             val titled = videos.associateBy { it.meta.id }
-            val inside = runCatching { textIndex.search(q, videos, perItem = 2, limit = 20) }.getOrDefault(emptyList()).mapNotNull { f ->
+            val inside = runCatching { textIndex.searchLessons(q, videos, perItem = 2, limit = 20) }.getOrDefault(emptyList()).mapNotNull { f ->
                 val v = titled[f.id] ?: return@mapNotNull null
                 app.obsi.core.share.SharedHit(app.obsi.core.ObsiApp.Learn, "text", v.meta.title, placeOf(f.id, f.at), f.snippet, f.id, f.at.toString(), 30.0)
             }
@@ -117,6 +119,10 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
         reviews = app.obsilearn.data.Reviews(this)
         rounds = app.obsilearn.data.Rounds(this)
         playlists = Playlists(this)
+        // Highlights, places and review, the same on every device, through files in the vault.
+        app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection("library", app.obsilearn.data.SavedVideo.serializer(), { it.meta.id }, { library.videos.value }, { library.replaceAll(it) }, library.videos))
+        app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection("review", app.obsi.core.data.ReviewCard.serializer(), { it.id }, { reviews.cards.value.values.toList() }, { reviews.replaceAll(it) }, reviews.cards))
+        app.obsi.core.share.DeviceSync.start(this)
         queue = PlayQueue(settings)
         learn = app.obsilearn.data.LearnSettingsStore(this)
         courses = app.obsilearn.data.CourseStore(this)

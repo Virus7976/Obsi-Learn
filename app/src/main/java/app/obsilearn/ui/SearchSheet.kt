@@ -1,5 +1,6 @@
 package app.obsilearn.ui
 
+import app.obsilearn.data.searchLessons
 import app.obsi.core.ai.Meaning
 import app.obsi.core.ui.findByMeaning
 import app.obsi.core.ui.rememberOtherHits
@@ -105,7 +106,7 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit) 
         value = withContext(Dispatchers.Default) {
             val titled = videos.associateBy { it.meta.id }
             // Inside transcripts and files: the phrase as you typed it.
-            val inside = runCatching { app.textIndex.search(query, videos) }.getOrDefault(emptyList()).mapNotNull { f ->
+            val inside = runCatching { app.textIndex.searchLessons(query, videos) }.getOrDefault(emptyList()).mapNotNull { f ->
                 val v = titled[f.id] ?: return@mapNotNull null
                 Hit(
                     HitKind.Text, v.meta.title, app.placeOf(f.id, f.at), snippet = f.snippet,

@@ -33,6 +33,12 @@ class Library(private val context: Context) :
 
     fun get(id: String): SavedVideo? = _state.value.firstOrNull { it.meta.id == id }
 
+    /** Puts in the whole list at once (another device's changes). */
+    fun replaceAll(list: List<SavedVideo>) {
+        _state.value = list
+        persist(list)
+    }
+
     fun upsert(video: SavedVideo) {
         _state.update { list ->
             val without = list.filterNot { it.meta.id == video.meta.id }
