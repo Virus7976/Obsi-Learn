@@ -94,6 +94,8 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
         super.onCreate()
         app.obsi.core.Brand.init(app.obsi.core.ObsiApp.Learn)
         app.obsi.core.ObsiStart.onCreate(this)
+        // Notes list the words saved from each video, under its highlights.
+        app.obsilearn.obsidian.NoteBuilder.vocab = { app.obsi.core.data.Vocabulary.get(this).everything() }
         // The PDF library finds its own resource files through the app. It loads nothing until used.
         com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(applicationContext)
         app.obsi.core.share.SharedHighlights.source = ::sharedHighlights

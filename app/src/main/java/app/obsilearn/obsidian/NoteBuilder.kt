@@ -48,8 +48,18 @@ object NoteBuilder {
     private fun tagText(h: app.obsi.core.data.Highlight): String =
         if (h.tags.isEmpty()) "" else " " + h.tags.joinToString(" ") { "#" + it }
 
-    fun highlightsMarkdown(video: SavedVideo, settings: AppSettings): String =
-        video.highlights.sortedBy { it.startSec }.joinToString("\n\n") { highlightEntry(video, it, settings) }
+    /** Every saved word, from every Obsi app. The app sets it when it starts. */
+    @Volatile var vocab: () -> List<app.obsi.core.data.VocabWord> = { emptyList() }
+
+    /** The words saved while watching [video]. */
+    fun vocabFor(video: SavedVideo) = app.obsi.core.obsidian.VocabNote.from(runCatching { vocab() }.getOrDefault(emptyList()), video.meta.id)
+
+    /** The highlights, then the words you saved from it under a Vocabulary heading. */
+    fun highlightsMarkdown(video: SavedVideo, settings: AppSettings): String {
+        val marks = video.highlights.sortedBy { it.startSec }.joinToString("\n\n") { highlightEntry(video, it, settings) }
+        val words = app.obsi.core.obsidian.VocabNote.section(vocabFor(video))
+        return listOf(marks, words).filter { it.isNotBlank() }.joinToString("\n\n")
+    }
 
     fun transcriptMarkdown(video: SavedVideo, lines: List<Line>): String {
         val sb = StringBuilder()
@@ -92,6 +102,7 @@ object NoteBuilder {
             "fullDescription" to m.description,
             "content" to content,
             "highlights" to highlights,
+            "vocabulary" to app.obsi.core.obsidian.VocabNote.section(vocabFor(video)),
             "transcript" to transcript,
             "image" to m.thumb,
             "thumbnail" to m.thumb,

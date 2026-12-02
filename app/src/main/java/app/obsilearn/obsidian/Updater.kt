@@ -114,13 +114,21 @@ object Updater {
             }
         }
 
-        if (addedProps == 0 && fresh.isEmpty()) return Merged(existing, 0, 0)
+        // New highlights go before the Vocabulary part, so they stay with the other highlights.
+        val vocabAt = app.obsi.core.obsidian.VocabNote.headingAt(body0)
+        val withMarks = when {
+            fresh.isEmpty() -> body0
+            vocabAt < 0 -> body0.trimEnd() + "\n\n" + fresh.joinToString("\n\n") + "\n"
+            else -> body0.substring(0, vocabAt).trimEnd() + "\n\n" + fresh.joinToString("\n\n") + "\n\n" + body0.substring(vocabAt)
+        }
+        // Words saved from this video that the note does not have yet.
+        val (newBody, addedWords) = app.obsi.core.obsidian.VocabNote.mergeInto(withMarks, NoteBuilder.vocabFor(video))
+        if (addedProps == 0 && fresh.isEmpty() && addedWords == 0) return Merged(existing, 0, 0)
 
-        val newBody = if (fresh.isEmpty()) body0 else body0.trimEnd() + "\n\n" + fresh.joinToString("\n\n") + "\n"
         val text = buildString {
             if (fm.isNotBlank()) append("---\n").append(fm.trimEnd('\n')).append("\n---\n\n")
             append(newBody)
         }
-        return Merged(text, fresh.size, addedProps)
+        return Merged(text, fresh.size + addedWords, addedProps)
     }
 }
