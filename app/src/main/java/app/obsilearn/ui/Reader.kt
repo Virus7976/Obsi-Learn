@@ -343,6 +343,8 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     }
     var away by remember { mutableStateOf(false) }
     var editingId by remember(videoId) { mutableStateOf<String?>(null) }
+    // Look up, Translate and Search on picked words.
+    val textTools = rememberTextTools()
     var noteFocused by remember(videoId) { mutableStateOf(false) }
     // Near the end of the transcript: the next lesson shows.
     var atEnd by remember(videoId) { mutableStateOf(false) }
@@ -510,8 +512,9 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                                     else -> immersive
                                 }
                             }
+                            textTools.attach(tv) { q -> searching = true; query = q; matchCount = tv.search(q); matchAt = if (matchCount > 0) 0 else -1 }
                             tv.onPaint = { a, b, color ->
-                                val next = Highlights.apply(video.highlights, d.words, d::plainText, a, b, color)
+                                val next = Highlights.apply(video.highlights, d.words, d::plainText, a, b, color, settings.highlightStyle)
                                 app.library.edit(videoId) { it.copy(highlights = next) }
                                 app.settings.update { s -> s.copy(highlightColor = color) }
                                 // open the note bar on the highlight that was just made, with handles on it
@@ -574,6 +577,10 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                         onColor = { c ->
                             app.library.edit(videoId) { v -> v.copy(highlights = v.highlights.map { if (it.id == h.id) it.copy(color = c) else it }) }
                             app.settings.update { it.copy(highlightColor = c) } // the next highlight starts with this colour
+                        },
+                        onStyle = { st ->
+                            app.library.edit(videoId) { v -> v.copy(highlights = v.highlights.map { if (it.id == h.id) it.copy(style = st) else it }) }
+                            app.settings.update { it.copy(highlightStyle = st) }
                         },
                         onDelete = {
                             editingId = null
@@ -686,6 +693,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
             }
         }
 
+        TextToolsSheets(textTools, video.meta.title, videoId, onOpenUrl = { openInBrowser(ctx, it) })
         SnackbarHost(
             snackbar,
             Modifier.align(Alignment.BottomCenter).padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 72.dp),
@@ -907,6 +915,7 @@ internal fun HighlightNoteBar(
     suggestTags: List<String>,
     onTyping: (Boolean) -> Unit,
     onColor: (Int) -> Unit,
+    onStyle: (Int) -> Unit,
     onDelete: () -> Unit,
     onPlay: (() -> Unit)?,
     onClose: () -> Unit,
@@ -994,7 +1003,15 @@ internal fun HighlightNoteBar(
                 }
             }
             TagIdeasRow(h.text, suggestTags, tags, { addTag(it) }, open = tagMode, note = text, writing = (noteFocus && imeUp) || linking)
-            if (colorOpen) ColorDots(h.color, Modifier.fillMaxWidth()) { onColor(it); colorOpen = false }
+            if (colorOpen) {
+                ColorDots(h.color, Modifier.fillMaxWidth()) { onColor(it); colorOpen = false }
+                // Fill, underline or a wavy line, like a pen on paper.
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                    listOf("Fill", "Underline", "Wavy").forEachIndexed { i, label ->
+                        androidx.compose.material3.FilterChip(h.style == i, { onStyle(i) }, { Text(label) })
+                    }
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier.size(40.dp).clip(circle).clickable(onClickLabel = "Change the colour") { colorOpen = !colorOpen },

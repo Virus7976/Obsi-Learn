@@ -71,6 +71,11 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.widthIn
 import app.obsi.core.ui.ReaderStyle
 import app.obsi.core.ui.TranscriptView
+import app.obsi.core.ui.rememberTextTools
+import app.obsi.core.ui.VolumePageTurns
+import app.obsi.core.ui.ReaderBrightness
+import app.obsi.core.ui.TextToolsSheets
+import app.obsi.core.ui.openInBrowser
 import app.obsi.core.ui.rememberPictures
 import app.obsi.core.ui.rememberPageListen
 import app.obsi.core.ui.PageListenPlayer
@@ -271,6 +276,10 @@ fun DocTextReader(itemId: String, built: ArticleDoc.Built, note: String, tools: 
     val scope = rememberCoroutineScope()
 
     val hereHead = heads.indexOfLast { it.word <= word }
+    // A file reads like a book: Look up, Translate, page turns with the volume keys, brightness.
+    val textTools = rememberTextTools()
+    VolumePageTurns(settings.volumeKeysTurn && editingId == null) { tview?.page(it) }
+    ReaderBrightness(settings.readerBrightness)
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             if (tools.searching) FindBar(
@@ -308,8 +317,10 @@ fun DocTextReader(itemId: String, built: ArticleDoc.Built, note: String, tools: 
                                 else -> true
                             }
                         }
+                        tv.tapEdges = settings.tapToTurn
+                        textTools.attach(tv) { q -> tools.searching = true; query = q; matchCount = tv.search(q); matchAt = if (matchCount > 0) 0 else -1 }
                         tv.onPaint = { a, b, color ->
-                            val next = Highlights.apply(item.highlights, d.words, d::plainText, a, b, color)
+                            val next = Highlights.apply(item.highlights, d.words, d::plainText, a, b, color, settings.highlightStyle)
                             app.library.edit(itemId) { it.copy(highlights = next) }
                             app.settings.update { s -> s.copy(highlightColor = color) }
                             val made = next.firstOrNull { it.w0 == minOf(a, b) && it.w1 == maxOf(a, b) }
@@ -334,6 +345,7 @@ fun DocTextReader(itemId: String, built: ArticleDoc.Built, note: String, tools: 
                     modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp),
                     enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut(),
                 ) { footer() }
+                TextToolsSheets(textTools, item.meta.title, itemId, onOpenUrl = { openInBrowser(ctx, it) })
                 androidx.compose.material3.SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
                 PageListenPlayer(listen, Modifier.align(Alignment.BottomCenter), showBar = editingId == null)
             }
@@ -347,7 +359,7 @@ fun DocTextReader(itemId: String, built: ArticleDoc.Built, note: String, tools: 
                 hearing = listen.hearing,
                 canListen = true,
                 onListen = { listen.listenHere() },
-                onReading = { tools.reading = true },
+                onReading = null,
                 clipped = item.clippedAt > 0,
                 unsaved = item.highlights.count { it.createdAt > item.clippedAt },
                 onClip = { showSave = true },
@@ -406,6 +418,10 @@ fun FileHighlightBar(itemId: String, editingId: String?, onClose: () -> Unit, sn
                 onColor = { c ->
                     app.library.edit(itemId) { v -> v.copy(highlights = v.highlights.map { if (it.id == h.id) it.copy(color = c) else it }) }
                     app.settings.update { it.copy(highlightColor = c) }
+                },
+                onStyle = { st ->
+                    app.library.edit(itemId) { v -> v.copy(highlights = v.highlights.map { if (it.id == h.id) it.copy(style = st) else it }) }
+                    app.settings.update { it.copy(highlightStyle = st) }
                 },
                 onDelete = {
                     onClose()

@@ -1,5 +1,6 @@
 package app.obsilearn.ui
 
+import app.obsi.core.ui.pdfDarkMatrix
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
@@ -215,7 +216,7 @@ fun DocScreen(req: DocRequest, onBack: () -> Unit) {
                                 more = false
                                 listen?.let { if (!it.hearing) it.listenHere(); it.showSheet = true }
                             },
-                            QuickAction("reading", "Reading", Icons.Rounded.TextFields, on = tools.reading) { more = false; tools.reading = true },
+                            QuickAction("reading", "Text", Icons.Rounded.TextFields, on = tools.reading, rowLabel = "Text and layout") { more = false; tools.reading = true },
                             if (reading) QuickAction("done", "Done", Icons.Rounded.TaskAlt, on = done) {
                                 if (done) app.setDone(req.lessonId, false) else { app.setDone(req.lessonId, true); app.finished(req.lessonId) }
                             } else null,
@@ -224,6 +225,7 @@ fun DocScreen(req: DocRequest, onBack: () -> Unit) {
                         ActionMenu(
                             quick, settings.quickButtons ?: listOf("find", "contents", "listen", "reading"),
                             onPicked = { keys -> app.settings.update { it.copy(quickButtons = keys) } },
+                            always = listOf("reading"),
                         ) { _ ->
                             if (reading) DropdownMenuItem(
                                 text = { Text("Mark as done") },
@@ -367,7 +369,7 @@ private fun PdfPages(file: File, itemId: String, built: app.obsi.core.data.Artic
     val app = LocalApp.current
     val scheme = MaterialTheme.colorScheme
     val dark = app.learn.state.collectAsState().value.darkPdf
-    val filter = remember(dark) { if (dark) androidx.compose.ui.graphics.ColorFilter.colorMatrix(darkMatrix()) else null }
+    val filter = remember(dark) { if (dark) androidx.compose.ui.graphics.ColorFilter.colorMatrix(pdfDarkMatrix()) else null }
     val opened = remember(file) {
         runCatching {
             val fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
@@ -506,34 +508,6 @@ private fun ZoomImage(file: File) {
     }
 }
 
-/**
- * Dark PDF pages: flip light and dark, then turn the colours half way round so red stays red and blue stays blue.
- * White paper becomes a soft black, not pure black, so it is easy on the eyes.
- */
-private fun darkMatrix(): androidx.compose.ui.graphics.ColorMatrix {
-    val invert = androidx.compose.ui.graphics.ColorMatrix(floatArrayOf(
-        -1f, 0f, 0f, 0f, 255f,
-        0f, -1f, 0f, 0f, 255f,
-        0f, 0f, -1f, 0f, 255f,
-        0f, 0f, 0f, 1f, 0f,
-    ))
-    val hue = androidx.compose.ui.graphics.ColorMatrix(floatArrayOf(
-        -0.574f, 1.430f, 0.144f, 0f, 0f,
-        0.426f, 0.430f, 0.144f, 0f, 0f,
-        0.426f, 1.430f, -0.856f, 0f, 0f,
-        0f, 0f, 0f, 1f, 0f,
-    ))
-    // Lift black a little and keep white text a little soft: 0..255 maps to 26..230.
-    val soften = androidx.compose.ui.graphics.ColorMatrix(floatArrayOf(
-        0.8f, 0f, 0f, 0f, 26f,
-        0f, 0.8f, 0f, 0f, 26f,
-        0f, 0f, 0.8f, 0f, 26f,
-        0f, 0f, 0f, 1f, 0f,
-    ))
-    hue.timesAssign(invert)
-    soften.timesAssign(hue)
-    return soften
-}
 
 /**
  * A file as it really looks, in a web view: a lesson page with its pictures, or a document laid out.

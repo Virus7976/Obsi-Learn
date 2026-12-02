@@ -3,6 +3,7 @@ package app.obsilearn
 import app.obsilearn.data.DocText
 import app.obsilearn.data.SavedVideo
 import app.obsilearn.data.TextIndex
+import app.obsilearn.data.searchLessons
 import app.obsilearn.data.VideoMeta
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -58,7 +59,7 @@ class DocTextTest {
         val idx = TextIndex(dir, { null })
         idx.putFile("f1", "one two three find me here and more".split(' '))
         val item = SavedVideo(VideoMeta("f1", "Workbook", "Course", file = "x.pdf", ext = "pdf"))
-        val hits = idx.search("find me", listOf(item))
+        val hits = idx.searchLessons("find me", listOf(item))
         assertEquals(1, hits.size)
         assertEquals(3.0, hits[0].at, 0.0)
         dir.deleteRecursively()
