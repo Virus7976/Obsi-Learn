@@ -55,8 +55,8 @@ import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import app.obsi.core.ui.DrawerMenu
+import app.obsi.core.ui.MenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -141,9 +141,9 @@ fun LibraryControls(
                     selected = false, onClick = { menu = true },
                     label = { Text("Sort: " + (LibrarySorts.firstOrNull { it.first == sort }?.second ?: "Recent") + if (reversed) ", reversed" else "") },
                 )
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DrawerMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     LibrarySorts.forEach { (id, label) ->
-                        DropdownMenuItem(
+                        MenuItem(
                             text = { Text(label) }, onClick = { onSort(id); menu = false },
                             trailingIcon = { if (id == sort) Icon(if (reversed) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward, "Tap to reverse", Modifier.size(18.dp)) },
                         )
@@ -200,12 +200,14 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Vid
     val scope = rememberCoroutineScope()
     // Looking costs nothing. A choice that needs the video in the library puts it there first.
     fun act(block: () -> Unit) { if (inLib) block() else scope.launch { if (app.addToLibrary(videoId)) block() } }
-    var confirmRemove by remember { mutableStateOf(false) }
-    var newPlaylist by remember { mutableStateOf(false) }
+    var step by remember(videoId) { mutableStateOf<String?>(null) }
 
     val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = false)
+    // A deeper step slides in inside this sheet, and gets the whole height.
+    androidx.compose.runtime.LaunchedEffect(step) { if (step != null) runCatching { sheet.expand() } }
     SmoothSheet(onDismissRequest = onDismiss, sheetState = sheet) {
-        Column(
+      SheetPages(step, onBack = { step = null }) { page -> when (page) {
+        null -> Column(
             Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -283,7 +285,7 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Vid
                             )
                         }
                         androidx.compose.material3.AssistChip(
-                            onClick = { newPlaylist = true },
+                            onClick = { step = "playlist" },
                             label = { Text("New playlist") },
                             leadingIcon = { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)) },
                         )
@@ -362,21 +364,19 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Vid
                     ListRow(Icons.Rounded.Add, "Move to library") { app.library.edit(videoId) { it.copy(playlistId = "") }; onDismiss() }
                 }
                 RowDivider()
-                ListRow(Icons.Rounded.Delete, "Remove from ObsiLearn", scheme.error) { confirmRemove = true }
+                ListRow(Icons.Rounded.Delete, "Remove from ObsiLearn", scheme.error) { step = "remove" }
             }
         }
-    }
-
-    if (newPlaylist) NewPlaylistDialog(
-        onDismiss = { newPlaylist = false },
-        onCreate = { name ->
+        "playlist" -> TextStep("New list", placeholder = "For example: Read this week", saveLabel = "Create", onBack = { step = null }) { name ->
             val p = app.playlists.create(name)
             app.playlists.addVideo(p.id, videoId)
-            newPlaylist = false
-        },
-    )
+            step = null
+        }
+        "remove" -> ConfirmStep("Remove this lesson?", "Its highlights and saved audio are removed from this phone. Your Obsidian note stays.", "Remove", "Keep", onBack = { step = null }) { app.removeVideo(videoId); onDismiss() }
+        else -> androidx.compose.runtime.LaunchedEffect(page) { step = null }
+      } }
+    }
 
-    if (confirmRemove) RemoveVideoDialog(onKeep = { confirmRemove = false }, onRemove = { confirmRemove = false; app.removeVideo(videoId); onDismiss() })
 }
 
 /** One question, asked the same way wherever a video can be removed. */
@@ -389,32 +389,6 @@ fun RemoveVideoDialog(onKeep: () -> Unit, onRemove: () -> Unit) {
         confirmButton = { TextButton(onClick = onRemove) { Text("Remove") } },
         dismissButton = { TextButton(onClick = onKeep) { Text("Keep") } },
     )
-}
-
-/** A rounded panel that holds a set of related rows. */
-@Composable
-private fun GroupCard(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    androidx.compose.material3.Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-        Column(content = content)
-    }
-}
-
-/** One tappable line in a [GroupCard]: icon, label. */
-@Composable
-private fun ListRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    tint: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface,
-    onClick: () -> Unit,
-) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, null, Modifier.size(20.dp), tint = tint)
-        Spacer(Modifier.width(14.dp))
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
 }
 
 @Composable

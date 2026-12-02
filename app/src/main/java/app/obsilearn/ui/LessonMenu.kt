@@ -23,7 +23,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sell
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.TaskAlt
-import androidx.compose.material3.DropdownMenuItem
+import app.obsi.core.ui.MenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -84,7 +84,7 @@ internal fun ColumnScope.LessonMenuItems(
         MenuPage("transcript", "Transcript") {
             if (job != null) {
                 Working(if (job < 0) "Waiting its turn." else "Working, ${(job * 100).toInt()}%.", job)
-                DropdownMenuItem(text = { Text("Stop") }, leadingIcon = { Icon(Icons.Rounded.Close, null) }, onClick = { app.transcriber.cancel(videoId) })
+                MenuItem(text = { Text("Stop") }, leadingIcon = { Icon(Icons.Rounded.Close, null) }, onClick = { app.transcriber.cancel(videoId) })
             } else {
                 failed[videoId]?.let {
                     Text(it, Modifier.padding(horizontal = 16.dp, vertical = 6.dp).width(260.dp), style = MaterialTheme.typography.bodySmall, color = scheme.error)
@@ -104,7 +104,7 @@ internal fun ColumnScope.LessonMenuItems(
         MenuPage("offline", "Offline") {
             if (saveAt != null) {
                 Working(if (saveAt < 0) "Waiting to save." else "Saving, ${(saveAt * 100).toInt()}%.", saveAt)
-                DropdownMenuItem(text = { Text("Stop") }, leadingIcon = { Icon(Icons.Rounded.Close, null) }, onClick = { app.offline.cancel(videoId) })
+                MenuItem(text = { Text("Stop") }, leadingIcon = { Icon(Icons.Rounded.Close, null) }, onClick = { app.offline.cancel(videoId) })
             } else {
                 if (offMode != "video") MenuActionRow(
                     if (lesson?.kind == "video") "Save the video" else "Save it", "Plays with no internet.", Icons.Rounded.Movie,
@@ -128,7 +128,7 @@ internal fun ColumnScope.LessonMenuItems(
                 .mapNotNull { f -> Omni.fuzzy(f.second, q.trim())?.let { f to it.score } }
                 .sortedByDescending { it.second }.map { it.first }
             list.forEach { (uri, title, ext) ->
-                DropdownMenuItem(
+                MenuItem(
                     text = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     leadingIcon = { Icon(if (ext == "html") Icons.Rounded.Description else Icons.Rounded.AttachFile, null) },
                     trailingIcon = { Text(if (ext == "html") "" else ext.uppercase(), style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant) },
@@ -140,7 +140,7 @@ internal fun ColumnScope.LessonMenuItems(
     )
 
     ActionMenu(quick, learn.quick, onPicked = { keys -> app.learn.update { it.copy(quick = keys) } }, pages = pages) { open ->
-        DropdownMenuItem(
+        MenuItem(
             text = { Text("Mark as done") },
             leadingIcon = { Icon(Icons.Rounded.TaskAlt, null) },
             trailingIcon = { if (done) Icon(Icons.Rounded.Check, "On", tint = scheme.primary) },
@@ -167,12 +167,12 @@ internal fun ColumnScope.LessonMenuItems(
             ) { open("offline") }
         }
         if (files.isNotEmpty()) MenuGroupRow("Files", Icons.Rounded.AttachFile, "${files.size} with this lesson") { open("files") }
-        DropdownMenuItem(
+        MenuItem(
             text = { Text("Tags, queue and note") },
             leadingIcon = { Icon(Icons.Rounded.Sell, null) },
             onClick = { close(); onActions() },
         )
-        DropdownMenuItem(
+        MenuItem(
             text = { Text("About this lesson") },
             leadingIcon = { Icon(Icons.Rounded.Description, null) },
             onClick = { close(); onAbout() },

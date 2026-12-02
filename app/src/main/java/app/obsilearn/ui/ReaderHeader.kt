@@ -56,7 +56,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.VideocamOff
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.material3.DropdownMenu
+import app.obsi.core.ui.DrawerMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -389,7 +389,7 @@ private fun OverlayButton(description: String, onClick: () -> Unit, content: @Co
 /** The reader's menu: rounded and in the page's own colours, so it looks like part of the bar it opens from. */
 @Composable
 private fun ReaderMenu(open: Boolean, onMenu: (Boolean) -> Unit, items: @Composable ColumnScope.() -> Unit) {
-    DropdownMenu(
+    DrawerMenu(
         expanded = open, onDismissRequest = { onMenu(false) },
         shape = RoundedCornerShape(24.dp),
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,

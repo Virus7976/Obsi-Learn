@@ -44,8 +44,8 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import app.obsi.core.ui.DrawerMenu
+import app.obsi.core.ui.MenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -218,7 +218,7 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
             Text(course.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DrawerMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     MenuRow("Save all for offline", Icons.Rounded.Download) { menu = false; app.offline.saveAll(ids, audioOnly = false) }
                     MenuRow("Save all as audio only", Icons.Rounded.Headphones) { menu = false; app.offline.saveAll(ids, audioOnly = true) }
                     MenuRow("Make all transcripts", Icons.Rounded.Subtitles) { menu = false; app.transcriber.start(ids) }
@@ -321,7 +321,7 @@ private fun roundDate(ms: Long): String =
 
 @Composable
 private fun MenuRow(text: String, icon: ImageVector, onClick: () -> Unit) =
-    DropdownMenuItem(text = { Text(text) }, leadingIcon = { Icon(icon, null) }, onClick = onClick)
+    MenuItem(text = { Text(text) }, leadingIcon = { Icon(icon, null) }, onClick = onClick)
 
 @Composable
 private fun ModuleHeader(app: ObsiLearnApp, m: Module, byId: Map<String, SavedVideo>, expanded: Boolean, onToggle: () -> Unit) {
@@ -338,7 +338,7 @@ private fun ModuleHeader(app: ObsiLearnApp, m: Module, byId: Map<String, SavedVi
         }
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Module options") }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DrawerMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 MenuRow("Save module for offline", Icons.Rounded.Download) { menu = false; app.offline.saveAll(ids, false) }
                 MenuRow("Save module as audio only", Icons.Rounded.Headphones) { menu = false; app.offline.saveAll(ids, true) }
                 MenuRow("Make transcripts", Icons.Rounded.Subtitles) { menu = false; app.transcriber.start(ids) }
@@ -409,7 +409,7 @@ private fun LessonRow(
         }
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Lesson options") }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DrawerMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 if (l.media.isBlank() && (l.page.isNotBlank() || l.resources.isNotEmpty())) {
                     if (offlineMode == null) MenuRow("Save for offline", Icons.Rounded.Download) { menu = false; app.offline.saveAll(listOf(l.id), false) }
                     else MenuRow("Remove offline copy", Icons.Rounded.DownloadDone) { menu = false; app.offline.remove(l.id) }

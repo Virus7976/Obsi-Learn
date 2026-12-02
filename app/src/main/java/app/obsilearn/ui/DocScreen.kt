@@ -41,8 +41,8 @@ import app.obsi.core.ui.QuickAction
 import app.obsi.core.ui.ReaderTheme
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import app.obsi.core.ui.DrawerMenu
+import app.obsi.core.ui.MenuItem
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Article
@@ -207,7 +207,7 @@ fun DocScreen(req: DocRequest, onBack: () -> Unit) {
                 var more by remember { mutableStateOf(false) }
                 Box {
                     IconButton(onClick = { more = true }) { Icon(Icons.Rounded.MoreVert, "More") }
-                    DropdownMenu(expanded = more, onDismissRequest = { more = false }, shape = RoundedCornerShape(24.dp)) {
+                    DrawerMenu(expanded = more, onDismissRequest = { more = false }, shape = RoundedCornerShape(24.dp)) {
                         val listen = tools.listen
                         val quick = listOfNotNull(
                             QuickAction("find", "Find", Icons.Rounded.Search, on = tools.searching) { more = false; tools.searching = true },
@@ -227,13 +227,13 @@ fun DocScreen(req: DocRequest, onBack: () -> Unit) {
                             onPicked = { keys -> app.settings.update { it.copy(quickButtons = keys) } },
                             always = listOf("reading"),
                         ) { _ ->
-                            if (reading) DropdownMenuItem(
+                            if (reading) MenuItem(
                                 text = { Text("Mark as done") },
                                 leadingIcon = { Icon(Icons.Rounded.TaskAlt, null) },
                                 trailingIcon = { if (done) Icon(Icons.Rounded.Check, "On", tint = scheme.primary) },
                                 onClick = { if (done) app.setDone(req.lessonId, false) else { app.setDone(req.lessonId, true); app.finished(req.lessonId) } },
                             )
-                            if (ext == "pdf") DropdownMenuItem(
+                            if (ext == "pdf") MenuItem(
                                 text = {
                                     Column {
                                         Text("Hide repeated page text")
@@ -247,7 +247,7 @@ fun DocScreen(req: DocRequest, onBack: () -> Unit) {
                                 trailingIcon = { if (cleanPdf) Icon(Icons.Rounded.Check, "On", tint = scheme.primary) },
                                 onClick = { more = false; app.learn.update { it.copy(cleanPdf = !it.cleanPdf) } },
                             )
-                            DropdownMenuItem(
+                            MenuItem(
                                 text = { Text("Open in another app") },
                                 leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) },
                                 onClick = { more = false; file?.getOrNull()?.let { openOutside(ctx, app, it) } },
