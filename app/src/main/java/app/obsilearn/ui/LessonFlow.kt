@@ -408,6 +408,7 @@ fun FileHighlightBar(itemId: String, editingId: String?, onClose: () -> Unit, sn
         last?.let { h ->
             val vault = settings.linkedVault(settings.vault) ?: settings.vaultFolders.keys.firstOrNull()
             HighlightNoteBar(
+                itemId = itemId,
                 h = h,
                 onNote = { text -> app.library.edit(itemId) { v -> v.copy(highlights = v.highlights.map { if (it.id == h.id) it.copy(note = text) else it }) } },
                 tags = h.tags,

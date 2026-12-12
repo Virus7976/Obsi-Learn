@@ -64,6 +64,7 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
         private set
 
     val appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+    private val noteUpdates = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
 
     override val recentTags: kotlinx.coroutines.flow.StateFlow<List<String>> by lazy {
         settings.state.map { it.recentTags }.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, settings.value.recentTags)
@@ -121,6 +122,29 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
         reviews = app.obsilearn.data.Reviews(this)
         rounds = app.obsilearn.data.Rounds(this)
         playlists = Playlists(this)
+        // Context under each new highlight, written once by AI. Settings > AI > Highlight context.
+        app.obsi.core.ai.HighlightContext.host = object : app.obsi.core.ai.HighlightContext.Host {
+            override fun items() = library.videos.value.filter { it.highlights.isNotEmpty() }.map { v ->
+                app.obsi.core.ai.HighlightContext.Item(v.meta.id, v.meta.title, v.meta.author, "lesson", v.highlights)
+            }
+            override fun doc(itemId: String): app.obsi.core.data.TranscriptDoc? {
+                val v = library.get(itemId) ?: return null
+                val tr = library.loadTranscript(itemId) ?: return null
+                return app.obsi.core.data.TranscriptDoc.build(tr.cues, v.chapters, settings.value.lineLength, false)
+            }
+            override fun save(itemId: String, highlightId: String, about: String) {
+                library.edit(itemId) { v -> v.copy(highlights = v.highlights.map { if (it.id == highlightId) it.copy(about = about) else it }) }
+                // A lesson already in the vault gets the context in its note a few seconds later.
+                if (!settings.value.keepNotesUpdated || (library.get(itemId)?.clippedAt ?: 0L) <= 0L) return
+                noteUpdates[itemId]?.cancel()
+                noteUpdates[itemId] = appScope.launch {
+                    kotlinx.coroutines.delay(6_000)
+                    runCatching { app.obsilearn.obsidian.AutoClip.run(this@ObsiLearnApp, itemId, onlyExisting = true) }
+                        .onFailure { android.util.Log.w("ObsiLearn", "note update failed", it) }
+                }
+            }
+        }
+        app.obsi.core.ai.HighlightContext.start(this, library.videos)
         // Highlights, places and review, the same on every device, through files in the vault.
         app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection("library", app.obsilearn.data.SavedVideo.serializer(), { it.meta.id }, { library.videos.value }, { library.replaceAll(it) }, library.videos))
         app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection("review", app.obsi.core.data.ReviewCard.serializer(), { it.id }, { reviews.cards.value.values.toList() }, { reviews.replaceAll(it) }, reviews.cards))
@@ -618,7 +642,7 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
     private fun shared(v: app.obsilearn.data.SavedVideo, h: app.obsi.core.data.Highlight) = app.obsi.core.share.SharedHighlight(
         app = app.obsi.core.ObsiApp.Learn, itemId = v.meta.id, itemTitle = v.meta.title, text = h.text, note = h.note,
         color = HighlightColors.getOrNull(h.color)?.ui ?: 0xFFF2C14E, at = h.startSec.toString(),
-        place = v.meta.course.ifBlank { v.meta.author } + " · " + placeOf(v.meta.id, h.startSec), created = h.createdAt.takeIf { it > 0 } ?: v.addedAt, tags = h.tags, key = h.id,
+        place = v.meta.course.ifBlank { v.meta.author } + " · " + placeOf(v.meta.id, h.startSec), created = h.createdAt.takeIf { it > 0 } ?: v.addedAt, tags = h.tags, key = h.id, about = h.about,
     )
 
     private fun seedFromBundledClipperSettings() {

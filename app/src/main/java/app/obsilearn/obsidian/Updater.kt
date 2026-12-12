@@ -101,7 +101,9 @@ object Updater {
             }
         }
 
-        val bodyNorm = norm(body0)
+        // Context AI wrote after the quote was saved goes right under the quote.
+        val (bodyCh, ctxAdded) = app.obsi.core.ai.HighlightContext.mergeInto(body0, video.highlights.map { it.text to it.about }, settings.contextInNote)
+        val bodyNorm = norm(bodyCh)
         val fresh = video.highlights.sortedBy { it.startSec }.mapNotNull { h ->
             val key = norm(h.text.ifBlank { h.note })
             when {
@@ -115,20 +117,20 @@ object Updater {
         }
 
         // New highlights go before the Vocabulary part, so they stay with the other highlights.
-        val vocabAt = app.obsi.core.obsidian.VocabNote.headingAt(body0)
+        val vocabAt = app.obsi.core.obsidian.VocabNote.headingAt(bodyCh)
         val withMarks = when {
-            fresh.isEmpty() -> body0
-            vocabAt < 0 -> body0.trimEnd() + "\n\n" + fresh.joinToString("\n\n") + "\n"
-            else -> body0.substring(0, vocabAt).trimEnd() + "\n\n" + fresh.joinToString("\n\n") + "\n\n" + body0.substring(vocabAt)
+            fresh.isEmpty() -> bodyCh
+            vocabAt < 0 -> bodyCh.trimEnd() + "\n\n" + fresh.joinToString("\n\n") + "\n"
+            else -> bodyCh.substring(0, vocabAt).trimEnd() + "\n\n" + fresh.joinToString("\n\n") + "\n\n" + bodyCh.substring(vocabAt)
         }
         // Words saved from this video that the note does not have yet.
         val (newBody, addedWords) = app.obsi.core.obsidian.VocabNote.mergeInto(withMarks, NoteBuilder.vocabFor(video))
-        if (addedProps == 0 && fresh.isEmpty() && addedWords == 0) return Merged(existing, 0, 0)
+        if (addedProps == 0 && fresh.isEmpty() && addedWords == 0 && ctxAdded == 0) return Merged(existing, 0, 0)
 
         val text = buildString {
             if (fm.isNotBlank()) append("---\n").append(fm.trimEnd('\n')).append("\n---\n\n")
             append(newBody)
         }
-        return Merged(text, fresh.size + addedWords, addedProps)
+        return Merged(text, fresh.size + addedWords + ctxAdded, addedProps)
     }
 }

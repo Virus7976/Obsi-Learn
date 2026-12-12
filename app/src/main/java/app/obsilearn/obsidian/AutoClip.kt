@@ -28,7 +28,8 @@ object AutoClip {
     const val ASK = "ask-for-details"
 
     /** A short sentence to show, or null when there was nothing to do. */
-    suspend fun run(app: ObsiLearnApp, id: String): String? = withContext(Dispatchers.IO) {
+    /** [onlyExisting]: add what is missing to the note this lesson already has. Never makes a new note. */
+    suspend fun run(app: ObsiLearnApp, id: String, onlyExisting: Boolean = false): String? = withContext(Dispatchers.IO) {
         val ctx = app.applicationContext
         val s = app.settings.value
         val video = app.library.get(id) ?: return@withContext null
@@ -53,7 +54,8 @@ object AutoClip {
         while (app.vaults.indexes.value[key] == null && waited < 40) { delay(500); waited++ }
         while (app.vaults.busy.value.containsKey(key) && waited < 60) { delay(500); waited++ }
         val index = app.vaults.indexes.value[key]
-        val existing = index?.noteForSource(video.meta.url)
+        val existing = video.notePath.takeIf { it.isNotBlank() }?.let { p -> index?.noteAt(p) } ?: index?.noteForSource(video.meta.url)
+        if (onlyExisting && existing == null) return@withContext null
         // Without the index there is no way to tell, and a copy is worse than a late save.
         if (index == null) return@withContext "Auto-save skipped: could not read your vault."
 
@@ -62,7 +64,7 @@ object AutoClip {
             ?: tagsProp?.let { NoteBuilder.splitList(it.value).map { t -> t.removePrefix("#").trim('"') } }.orEmpty()
         val overrides = (memo?.values.orEmpty()) + (tagsProp?.let { mapOf(it.property.id to tags.joinToString(",")) } ?: emptyMap())
         val folder = memo?.folder?.takeIf { it.isNotBlank() } ?: base.folder
-        val name = if (s.nameSchema) {
+        val name = if (onlyExisting) memo?.name?.ifBlank { null } ?: base.name else if (s.nameSchema) {
             val today = java.time.LocalDate.now()
             val subject = s.nameSubject.ifBlank { "clipping" }
             val prefix = NoteName.prefix(today, subject, video.meta.title)
@@ -95,6 +97,10 @@ object AutoClip {
             message = "Saved ${note.name} to Obsidian."
         }
         app.vaults.refresh(key, force = true)
+        if (onlyExisting) {
+            app.library.edit(id) { it.copy(clippedAt = System.currentTimeMillis()) }
+            return@withContext message
+        }
         app.library.edit(id) {
             it.copy(noteVault = vault, notePath = notePath, clippedAt = System.currentTimeMillis(), lastClip = ClipMemo(template.id, name, folder, vault, overrides, tags))
         }

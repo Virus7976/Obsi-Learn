@@ -567,6 +567,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                 if (editing != null) last = editing
                 last?.let { h ->
                     HighlightNoteBar(
+                        itemId = videoId,
                         h = h,
                         onNote = { text -> app.library.edit(videoId) { v -> v.copy(highlights = v.highlights.map { if (it.id == h.id) it.copy(note = text) else it }) } },
                         tags = h.tags,
@@ -907,6 +908,7 @@ private fun SaveWhenIdle(text: String, saved: String, onSave: (String) -> Unit) 
  */
 @Composable
 internal fun HighlightNoteBar(
+    itemId: String,
     h: Highlight,
     onNote: (String) -> Unit,
     tags: List<String>,
@@ -960,6 +962,7 @@ internal fun HighlightNoteBar(
                 )
                 IconButton(onClick = { onNote(text); onClose() }) { Icon(Icons.Rounded.Check, "Done", tint = scheme.primary) }
             }
+            app.obsi.core.ui.HighlightAbout(itemId, h)
             androidx.compose.foundation.text.BasicTextField(
                 value = text,
                 onValueChange = { v ->
