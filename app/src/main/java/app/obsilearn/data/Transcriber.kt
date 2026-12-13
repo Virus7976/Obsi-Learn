@@ -138,8 +138,7 @@ class Transcriber(
         }
         if (todo.isEmpty()) { toast("Those lessons have transcripts already."); return }
         todo.forEach { id -> engine?.let { engineFor[id] = it } ?: engineFor.remove(id) }
-        toast(if (todo.size == 1) "Making a transcript…" else "Making ${todo.size} transcripts…")
-        queue(todo, "Transcripts are ready.", "Some transcripts could not be made: ") { transcribe(it) }
+        queue(todo, if (todo.size == 1) "Making a transcript" else "Making transcripts", "Transcripts are ready.", "Some transcripts could not be made: ") { transcribe(it) }
     }
 
     /**
@@ -150,8 +149,7 @@ class Transcriber(
         val now = library.loadTranscript(id) ?: run { toast("This lesson has no transcript yet."); return }
         if (!app.obsi.core.ai.Ai.readyNow) { toast("No AI is working right now. See Settings, then AI service."); return }
         if (id in _progress.value) return
-        toast("Making the transcript better…")
-        queue(listOf(id), "The transcript is better now.", "The transcript could not be made better: ") {
+        queue(listOf(id), "Making the transcript better", "The transcript is better now.", "The transcript could not be made better: ") {
             val (course, _, lesson) = store.find(id) ?: error("That lesson is gone.")
             val hint = listOf(course.title, lesson.title).filter { it.isNotBlank() }.joinToString(". ")
             val words = app.obsi.core.speech.Speech.words(now.cues)
@@ -161,8 +159,11 @@ class Transcriber(
     }
 
     /** Runs [work] for each lesson, one at a time, and saves what it makes as the lesson's transcript. */
-    private fun queue(todo: List<String>, ready: String, failedText: String, work: suspend (String) -> TranscriptData) {
+    private fun queue(todo: List<String>, title: String, ready: String, failedText: String, work: suspend (String) -> TranscriptData) {
+        if (_progress.value.isEmpty()) { batchTotal = 0; jobTitle = title }
+        batchTotal += todo.size
         todo.forEach { id -> _progress.update { it + (id to -1f) } }
+        publish()
         for (id in todo) {
             jobs[id] = scope.launch {
                 lock.withLock {
@@ -177,15 +178,35 @@ class Transcriber(
                     jobs.remove(id)
                     engineFor.remove(id)
                 }
-                if (_progress.value.isEmpty()) toast(if (_failed.value.isEmpty()) ready else failedText + _failed.value.values.first())
+                if (_progress.value.isEmpty()) {
+                    if (_failed.value.isEmpty()) app.obsi.core.WorkNotice.done(context, JOB, jobTitle, ready)
+                    else app.obsi.core.WorkNotice.failed(context, JOB, jobTitle, failedText + _failed.value.values.first())
+                } else publish()
             }
         }
     }
 
-    fun cancel(id: String) { jobs.remove(id)?.cancel(); _progress.update { it - id } }
-    fun cancelAll() { jobs.values.forEach { it.cancel() }; jobs.clear(); _progress.value = emptyMap() }
+    fun cancel(id: String) { jobs.remove(id)?.cancel(); _progress.update { it - id }; publish() }
+    fun cancelAll() { jobs.values.forEach { it.cancel() }; jobs.clear(); _progress.value = emptyMap(); publish() }
 
-    private fun report(id: String, p: Float) = _progress.update { if (id in it) it + (id to p.coerceIn(0f, 1f)) else it }
+    private fun report(id: String, p: Float) { _progress.update { if (id in it) it + (id to p.coerceIn(0f, 1f)) else it }; publish() }
+
+    // ---- the job card and notification: which lesson, and how far the whole batch is ----
+    private val JOB = "transcripts"
+    @Volatile private var batchTotal = 0
+    @Volatile private var jobTitle = "Making transcripts"
+
+    private fun publish() {
+        val now = _progress.value
+        if (now.isEmpty()) { if (jobs.isEmpty()) app.obsi.core.WorkNotice.cancel(context, JOB); return }
+        val cur = now.entries.firstOrNull { it.value >= 0f }
+        val id = cur?.key ?: now.keys.first()
+        val p = cur?.value ?: -1f
+        val name = store.find(id)?.third?.title?.take(40)?.ifBlank { null } ?: "A lesson"
+        val finished = (batchTotal - now.size).coerceAtLeast(0)
+        val step = (if (batchTotal > 1) "${finished + 1} of $batchTotal: " else "") + name + if (p >= 0f) " · ${(p * 100).toInt()}%" else " · waiting"
+        app.obsi.core.WorkNotice.progress(context, JOB, jobTitle, step, finished * 100 + (p.coerceAtLeast(0f) * 100).toInt(), batchTotal.coerceAtLeast(1) * 100)
+    }
 
     private suspend fun transcribe(id: String): TranscriptData {
         val (course, _, lesson) = store.find(id) ?: error("That lesson is gone.")
@@ -242,21 +263,28 @@ class Transcriber(
     private suspend fun ensureModel(m: PhoneSpeech.Model): File {
         val dir = modelDir(m.key)
         if (modelReady(m)) return dir
-        toast("Getting the speech model (${m.mb} MB). This happens once.")
         modelProgress.value = 0f
+        app.obsi.core.WorkNotice.progress(context, "speechmodel", "Getting the speech model", "${m.mb} MB, once. Then transcripts work with no internet.", 0, 0)
+        var ok = false
         try {
             File(context.filesDir, "speech").listFiles()?.forEach { f ->
                 if (f.isDirectory && PhoneSpeech.Model.of(f.name) == null) f.deleteRecursively()
             }
             val total = m.mb * 1_000_000L
             var got = 0L
-            val count: (Long) -> Unit = { n -> got += n; modelProgress.value = (got.toFloat() / total).coerceIn(0f, 1f) }
+            val count: (Long) -> Unit = { n ->
+                got += n; modelProgress.value = (got.toFloat() / total).coerceIn(0f, 1f)
+                app.obsi.core.WorkNotice.progress(context, "speechmodel", "Getting the speech model", "${got / 1_000_000} of ${m.mb} MB", (got / 1024).toInt(), (total / 1024).toInt())
+            }
             kotlinx.coroutines.withContext(Dispatchers.IO) {
                 fetch(PhoneSpeech.VAD_URL, vadFile) {}
                 m.files.forEach { fetch(m.url(it), File(dir, it), count) }
             }
+            ok = true
+            app.obsi.core.WorkNotice.done(context, "speechmodel", "Speech model ready", "Transcripts now work on this phone.")
             return dir
         } finally {
+            if (!ok) app.obsi.core.WorkNotice.cancel(context, "speechmodel")
             modelProgress.value = null
         }
     }

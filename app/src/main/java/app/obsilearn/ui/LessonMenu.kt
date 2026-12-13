@@ -1,5 +1,6 @@
 package app.obsilearn.ui
 
+import app.obsi.core.ui.contextRow
 import app.obsi.core.ai.HighlightContext
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.foundation.layout.Column
@@ -149,11 +150,15 @@ internal fun ColumnScope.LessonMenuItems(
             onClick = { app.setDone(videoId, !done) },
         )
         val lessonItem = app.library.get(videoId)
-        if (lessonItem != null && lessonItem.highlights.any { it.text.isNotBlank() } && HighlightContext.allowed(app)) MenuItem(
-            text = { Text("Make context") },
-            leadingIcon = { Icon(Icons.Rounded.Hub, null) },
-            onClick = { HighlightContext.makeNow(app, videoId) },
-        )
+        if (lessonItem != null && lessonItem.highlights.any { it.text.isNotBlank() } && HighlightContext.allowed(app)) {
+            val cr = contextRow(videoId)
+            MenuItem(
+                text = { Text(cr.label) },
+                leadingIcon = { Icon(cr.icon, null) },
+                enabled = cr.enabled,
+                onClick = { HighlightContext.makeNow(app, videoId) },
+            )
+        }
         if (lesson?.media?.isNotBlank() == true) {
             MenuGroupRow(
                 "Transcript", Icons.Rounded.Subtitles,

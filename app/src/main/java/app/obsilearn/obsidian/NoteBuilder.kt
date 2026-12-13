@@ -42,8 +42,10 @@ object NoteBuilder {
             .replace("{time}", Transcripts.formatTime(h.startSec))
             .replace("{link}", timeLink(video.meta.id, h.startSec))
         val ctx = app.obsi.core.ai.HighlightContext.markdown(h, video.highlights, settings.contextInNote)
-        val withCtx = if (ctx.isEmpty()) body else body + "\n\n" + ctx
-        return (if (h.note.isBlank()) withCtx else withCtx + "\n\n" + h.note.trim()) + tagText(h)
+        // Your note and tags right under the quote, as always; the context after them, in its own callout,
+        // so Clips and Obsidian search can tell your words from the AI's.
+        val mine = (if (h.note.isBlank()) body else body + "\n\n" + h.note.trim()) + tagText(h)
+        return if (ctx.isEmpty()) mine else mine + "\n\n" + ctx
     }
 
     /** The tags of one highlight as Obsidian tags, after a space. Empty when it has none. */

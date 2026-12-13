@@ -304,9 +304,13 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Vid
                 }
                 if (v.highlights.any { it.text.isNotBlank() } && HighlightContext.allowed(ctx)) {
                     RowDivider()
-                    ListRow(Icons.Rounded.Hub, "Make context", subtitle = "Context and links for your highlights") {
-                        HighlightContext.makeNow(ctx, v.meta.id); onDismiss()
-                    }
+                    val cr = contextRow(v.meta.id)
+                    ListRow(
+                        cr.label, cr.note, cr.icon,
+                        titleColor = if (cr.enabled) androidx.compose.ui.graphics.Color.Unspecified else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
+                        subtitleColor = if (cr.enabled) androidx.compose.ui.graphics.Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                        onClick = if (cr.enabled) ({ HighlightContext.makeNow(ctx, v.meta.id); onDismiss() }) else null,
+                    )
                 }
                 RowDivider()
                 // A row you can only fail with is not offered. It shows up once there is a note to open.
