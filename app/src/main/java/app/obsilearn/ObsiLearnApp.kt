@@ -133,9 +133,10 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
                 return app.obsi.core.data.TranscriptDoc.build(tr.cues, v.chapters, settings.value.lineLength, false)
             }
             override fun saveWeb(itemId: String, made: Map<String, app.obsi.core.ai.HighlightContext.Made>) {
+                val mode = app.obsi.core.ai.HighlightContext.colourMode(this@ObsiLearnApp)
                 library.edit(itemId) { x -> x.copy(highlights = x.highlights.map { h ->
                     val m = made[h.id] ?: return@map h
-                    h.copy(about = m.about, headline = m.headline, links = m.links, tags = if (h.tags.isEmpty()) m.tags else h.tags)
+                    app.obsi.core.ai.HighlightContext.apply(h, m, mode)
                 }) }
                 // Already in the vault: the note gets the web a few seconds later.
                 if (!settings.value.keepNotesUpdated || (library.get(itemId)?.clippedAt ?: 0L) <= 0L) return
@@ -144,6 +145,18 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
                     kotlinx.coroutines.delay(6_000)
                     runCatching { app.obsilearn.obsidian.AutoClip.run(this@ObsiLearnApp, itemId, onlyExisting = true) }
                         .onFailure { android.util.Log.w("ObsiLearn", "note update failed", it) }
+                }
+            }
+            override fun recolour(itemId: String, colours: Map<String, Int>) {
+                library.edit(itemId) { x -> x.copy(highlights = x.highlights.map { h ->
+                    val c = colours[h.id] ?: return@map h
+                    h.copy(color = c, colourIdea = -1, colourWas = -1)
+                }) }
+                if (!settings.value.keepNotesUpdated || (library.get(itemId)?.clippedAt ?: 0L) <= 0L) return
+                noteUpdates[itemId]?.cancel()
+                noteUpdates[itemId] = appScope.launch {
+                    kotlinx.coroutines.delay(6_000)
+                    runCatching { app.obsilearn.obsidian.AutoClip.run(this@ObsiLearnApp, itemId, onlyExisting = true) }
                 }
             }
             override fun knownTags() = library.videos.value.flatMap { x -> x.tags + x.highlights.flatMap { it.tags } }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }

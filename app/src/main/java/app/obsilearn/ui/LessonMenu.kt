@@ -1,5 +1,6 @@
 package app.obsilearn.ui
 
+import app.obsi.core.ui.ColourGuideMenuItem
 import app.obsi.core.ui.contextRow
 import app.obsi.core.ai.HighlightContext
 import androidx.compose.material.icons.rounded.Hub
@@ -159,6 +160,7 @@ internal fun ColumnScope.LessonMenuItems(
                 onClick = { HighlightContext.makeNow(app, videoId) },
             )
         }
+        ColourGuideMenuItem { close() }
         if (lesson?.media?.isNotBlank() == true) {
             MenuGroupRow(
                 "Transcript", Icons.Rounded.Subtitles,

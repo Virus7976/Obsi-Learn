@@ -1,4 +1,5 @@
 package app.obsilearn.ui
+import app.obsi.core.ui.ColourPicker
 import app.obsi.core.ui.TagIdeasRow
 import app.obsi.core.data.Transcripts
 import app.obsi.core.R as CoreR
@@ -1018,7 +1019,7 @@ internal fun HighlightNoteBar(
             }
             TagIdeasRow(h.text, suggestTags, tags, { addTag(it) }, open = tagMode, note = text, writing = (noteFocus && imeUp) || linking)
             if (colorOpen) {
-                ColorDots(h.color, Modifier.fillMaxWidth()) { onColor(it); colorOpen = false }
+                ColourPicker(h.color, h.text, Modifier.fillMaxWidth()) { onColor(it); colorOpen = false }
                 // Fill, underline or a wavy line, like a pen on paper.
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
                     listOf("Fill", "Underline", "Wavy").forEachIndexed { i, label ->

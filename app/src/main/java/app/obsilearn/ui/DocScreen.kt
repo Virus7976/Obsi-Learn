@@ -1,5 +1,6 @@
 package app.obsilearn.ui
 
+import app.obsi.core.ui.ColourGuideMenuItem
 import app.obsi.core.ui.pdfDarkMatrix
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
@@ -233,6 +234,7 @@ fun DocScreen(req: DocRequest, onBack: () -> Unit) {
                                 trailingIcon = { if (done) Icon(Icons.Rounded.Check, "On", tint = scheme.primary) },
                                 onClick = { if (done) app.setDone(req.lessonId, false) else { app.setDone(req.lessonId, true); app.finished(req.lessonId) } },
                             )
+                            ColourGuideMenuItem { more = false }
                             if (ext == "pdf") MenuItem(
                                 text = {
                                     Column {
