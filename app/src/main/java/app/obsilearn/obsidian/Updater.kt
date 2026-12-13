@@ -102,7 +102,7 @@ object Updater {
         }
 
         // Context AI wrote after the quote was saved goes right under the quote.
-        val (bodyCh, ctxAdded) = app.obsi.core.ai.HighlightContext.mergeInto(body0, video.highlights.map { it.text to it.about }, settings.contextInNote)
+        val (bodyCh, ctxAdded) = app.obsi.core.ai.HighlightContext.mergeInto(body0, video.meta.id, video.highlights, settings.contextInNote)
         val bodyNorm = norm(bodyCh)
         val fresh = video.highlights.sortedBy { it.startSec }.mapNotNull { h ->
             val key = norm(h.text.ifBlank { h.note })

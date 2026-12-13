@@ -122,19 +122,22 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
         reviews = app.obsilearn.data.Reviews(this)
         rounds = app.obsilearn.data.Rounds(this)
         playlists = Playlists(this)
-        // Context under each new highlight, written once by AI. Settings > AI > Highlight context.
+        // The book web: context and links for every highlight, made by AI once you are done. Settings > AI.
         app.obsi.core.ai.HighlightContext.host = object : app.obsi.core.ai.HighlightContext.Host {
             override fun items() = library.videos.value.filter { it.highlights.isNotEmpty() }.map { v ->
-                app.obsi.core.ai.HighlightContext.Item(v.meta.id, v.meta.title, v.meta.author, "lesson", v.highlights)
+                app.obsi.core.ai.HighlightContext.Item(v.meta.id, v.meta.title, v.meta.author, "lesson", v.highlights, done = v.done, opened = v.playedAt)
             }
             override fun doc(itemId: String): app.obsi.core.data.TranscriptDoc? {
                 val v = library.get(itemId) ?: return null
                 val tr = library.loadTranscript(itemId) ?: return null
                 return app.obsi.core.data.TranscriptDoc.build(tr.cues, v.chapters, settings.value.lineLength, false)
             }
-            override fun save(itemId: String, highlightId: String, about: String) {
-                library.edit(itemId) { v -> v.copy(highlights = v.highlights.map { if (it.id == highlightId) it.copy(about = about) else it }) }
-                // A lesson already in the vault gets the context in its note a few seconds later.
+            override fun saveWeb(itemId: String, made: Map<String, app.obsi.core.ai.HighlightContext.Made>) {
+                library.edit(itemId) { x -> x.copy(highlights = x.highlights.map { h ->
+                    val m = made[h.id] ?: return@map h
+                    h.copy(about = m.about, links = m.links, tags = if (h.tags.isEmpty()) m.tags else h.tags)
+                }) }
+                // Already in the vault: the note gets the web a few seconds later.
                 if (!settings.value.keepNotesUpdated || (library.get(itemId)?.clippedAt ?: 0L) <= 0L) return
                 noteUpdates[itemId]?.cancel()
                 noteUpdates[itemId] = appScope.launch {
@@ -143,6 +146,7 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
                         .onFailure { android.util.Log.w("ObsiLearn", "note update failed", it) }
                 }
             }
+            override fun knownTags() = library.videos.value.flatMap { x -> x.tags + x.highlights.flatMap { it.tags } }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
         }
         app.obsi.core.ai.HighlightContext.start(this, library.videos)
         // Highlights, places and review, the same on every device, through files in the vault.
