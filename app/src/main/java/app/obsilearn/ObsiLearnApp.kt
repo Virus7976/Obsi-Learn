@@ -229,6 +229,14 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
             if (queue.ids.value.isNotEmpty()) playNextInQueue() else ended?.let { playNextInCourse(it) }
         }
         player.onWatched = { finished(it); autoClip(it) }
+        // Save by itself at the first highlight, and keep clipped notes up to date. See NoteKeeper.
+        app.obsi.core.data.NoteKeeper.watch(
+            appScope,
+            library.videos.map { l -> l.map { app.obsi.core.data.NoteKeeper.Item(it.meta.id, it.highlights, it.clippedAt) } },
+            { settings.value },
+            update = { id -> runCatching { app.obsilearn.obsidian.AutoClip.run(this@ObsiLearnApp, id, onlyExisting = true) } },
+            first = { id -> autoClip(id) },
+        )
         player.onPosition = { id, sec -> library.edit(id) { it.copy(positionSec = sec, playedAt = System.currentTimeMillis()) } }
         // The reminder alarm follows the settings.
         appScope.launch {
