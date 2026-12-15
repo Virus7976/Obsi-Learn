@@ -1,7 +1,7 @@
 package app.obsilearn.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -69,6 +69,7 @@ fun LazyListScope.filesTab(
     kind: String,
     onKind: (String) -> Unit,
     onOpen: (CourseFile) -> Unit,
+    onMore: (CourseFile) -> Unit = {},
 ) {
     val present = files.map { kindOf(it.ext) }.toSet()
     val shown = if (kind == "all") files else files.filter { kindOf(it.ext) == kind }
@@ -99,18 +100,18 @@ fun LazyListScope.filesTab(
                 Text("${group.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        items(group, key = { "files-" + it.lessonId + it.uri }) { f -> FileRow(f, items[fileId(f.lessonId, f.uri)], f.lessonId in offline) { onOpen(f) } }
+        items(group, key = { "files-" + it.lessonId + it.uri }) { f -> FileRow(f, items[fileId(f.lessonId, f.uri)], f.lessonId in offline, onMore = { onMore(f) }) { onOpen(f) } }
     }
 }
 
 @Composable
-private fun FileRow(f: CourseFile, item: SavedVideo?, saved: Boolean, onClick: () -> Unit) {
+private fun FileRow(f: CourseFile, item: SavedVideo?, saved: Boolean, onMore: () -> Unit, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val words = item?.meta?.words ?: 0
     val frac = if (words > 0) (item!!.positionSec / words).toFloat().coerceIn(0f, 1f) else 0f
     val marks = item?.highlights?.size ?: 0
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick)
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp).clip(RoundedCornerShape(16.dp)).combinedClickable(onLongClick = onMore, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

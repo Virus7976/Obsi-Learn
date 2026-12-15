@@ -1,6 +1,7 @@
 package app.obsilearn.ui
 
 import app.obsi.core.ui.ColourGuideMenuItem
+import app.obsi.core.ui.ContextMenuItem
 import app.obsi.core.ui.pdfDarkMatrix
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
@@ -202,22 +203,24 @@ fun DocScreen(req: DocRequest, onBack: () -> Unit) {
                     Icon(if (learn.darkPdf) Icons.Rounded.LightMode else Icons.Rounded.DarkMode, if (learn.darkPdf) "Show the PDF light" else "Show the PDF dark")
                 }
             }
-            if (!showText) IconButton(onClick = { file?.getOrNull()?.let { openOutside(ctx, app, it) } }) { Icon(Icons.AutoMirrored.Rounded.OpenInNew, "Open in another app") }
-            else {
-                IconButton(onClick = { tools.searching = !tools.searching }) { Icon(Icons.Rounded.Search, "Find in this file") }
+            // The same top row as ObsiRead's reader: find, then the menu. The pages have the menu too.
+            run {
+                if (showText) IconButton(onClick = { tools.searching = !tools.searching }) { Icon(Icons.Rounded.Search, "Find in this file") }
                 var more by remember { mutableStateOf(false) }
                 Box {
                     IconButton(onClick = { more = true }) { Icon(Icons.Rounded.MoreVert, "More") }
                     DrawerMenu(expanded = more, onDismissRequest = { more = false }, shape = RoundedCornerShape(24.dp)) {
                         val listen = tools.listen
                         val quick = listOfNotNull(
-                            QuickAction("find", "Find", Icons.Rounded.Search, on = tools.searching) { more = false; tools.searching = true },
+                            QuickAction("find", "Find", Icons.Rounded.Search, on = tools.searching, enabled = showText) { more = false; tools.searching = true },
                             QuickAction("contents", "Contents", Icons.AutoMirrored.Rounded.FormatListBulleted, enabled = tools.hasContents) { more = false; tools.contents = true },
-                            QuickAction("listen", "Listen", Icons.Rounded.Headphones, on = listen?.hearing == true, enabled = listen != null) {
+                            QuickAction("listen", "Listen", Icons.Rounded.Headphones, on = listen?.hearing == true, enabled = listen != null || r?.built != null) {
                                 more = false
-                                listen?.let { if (!it.hearing) it.listenHere(); it.showSheet = true }
+                                if (listen != null) { if (!listen.hearing) listen.listenHere(); listen.showSheet = true }
+                                // On the pages: show the text, which reads aloud, and start there.
+                                else { tools.listenSoon = true; app.docPlaces.set(itemId) { it.copy(mode = "text") } }
                             },
-                            QuickAction("reading", "Text", Icons.Rounded.TextFields, on = tools.reading, rowLabel = "Text and layout") { more = false; tools.reading = true },
+                            QuickAction("reading", "Text", Icons.Rounded.TextFields, on = tools.reading, enabled = showText, rowLabel = "Text and layout") { more = false; tools.reading = true },
                             if (reading) QuickAction("done", "Done", Icons.Rounded.TaskAlt, on = done) {
                                 if (done) app.setDone(req.lessonId, false) else { app.setDone(req.lessonId, true); app.finished(req.lessonId) }
                             } else null,
@@ -235,6 +238,8 @@ fun DocScreen(req: DocRequest, onBack: () -> Unit) {
                                 onClick = { if (done) app.setDone(req.lessonId, false) else { app.setDone(req.lessonId, true); app.finished(req.lessonId) } },
                             )
                             ColourGuideMenuItem { more = false }
+                            val docItem = videos.firstOrNull { it.meta.id == itemId }
+                            ContextMenuItem(itemId, docItem?.highlights?.any { it.text.isNotBlank() } == true) { more = false }
                             if (ext == "pdf") MenuItem(
                                 text = {
                                     Column {

@@ -53,6 +53,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material3.Button
@@ -229,7 +230,16 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Vid
             val isSaved = videoId in saved
             val busy = progress[videoId]
             val inQueue = videoId in queue
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // A file is read, not played: open it, or go to its lesson.
+            if (v.meta.isFile) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val nav = LocalNav.current
+                ActionTile(Icons.Rounded.PlayArrow, "Open", false, Modifier.weight(1f)) {
+                    onDismiss(); openFile(ctx, app, v.meta.parent, v.meta.file, v.meta.title, v.meta.ext)
+                }
+                if (v.meta.parent.isNotBlank()) ActionTile(Icons.Rounded.School, "Lesson", false, Modifier.weight(1f)) {
+                    onDismiss(); nav.openVideo(v.meta.parent)
+                }
+            } else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ActionTile(Icons.Rounded.PlayArrow, "Play next", false, Modifier.weight(1f)) { act { app.queue.playNext(videoId); onDismiss() } }
                 ActionTile(Icons.Rounded.QueueMusic, if (inQueue) "In queue" else "Queue", inQueue, Modifier.weight(1f)) {
                     act { if (inQueue) app.queue.remove(videoId) else app.queue.add(videoId) }

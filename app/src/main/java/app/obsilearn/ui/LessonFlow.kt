@@ -192,6 +192,8 @@ class DocTools {
     var reading by mutableStateOf(false)
     var hasContents by mutableStateOf(false)
     var listen by mutableStateOf<PageListen?>(null)
+    /** Listen was picked on the pages: start it once the text is up. */
+    var listenSoon by mutableStateOf(false)
 }
 
 /**
@@ -237,6 +239,9 @@ fun DocTextReader(itemId: String, built: ArticleDoc.Built, note: String, tools: 
     // Read aloud, the same as in ObsiRead: the voice reads the file, lights the word and keeps going with the screen off.
     val listen = rememberPageListen(itemId, item.meta.title, "", built)
     SideEffect { tools.listen = listen }
+    LaunchedEffect(tools.listenSoon) {
+        if (tools.listenSoon) { tools.listenSoon = false; if (!listen.hearing) listen.listenHere(); listen.showSheet = true }
+    }
     val heads = remember(built) { headingsOf(built) }
     SideEffect { tools.hasContents = heads.size >= 2 }
     var progress by remember(itemId) { mutableStateOf(0f) }

@@ -1,5 +1,6 @@
 package app.obsilearn.ui
 
+import app.obsi.core.ui.ContextMenuItem
 import app.obsi.core.ui.ColourGuideMenuItem
 import app.obsi.core.ui.contextRow
 import app.obsi.core.ai.HighlightContext
@@ -151,15 +152,7 @@ internal fun ColumnScope.LessonMenuItems(
             onClick = { app.setDone(videoId, !done) },
         )
         val lessonItem = app.library.get(videoId)
-        if (lessonItem != null && lessonItem.highlights.any { it.text.isNotBlank() } && HighlightContext.allowed(app)) {
-            val cr = contextRow(videoId)
-            MenuItem(
-                text = { Text(cr.label) },
-                leadingIcon = { Icon(cr.icon, null) },
-                enabled = cr.enabled,
-                onClick = { HighlightContext.makeNow(app, videoId) },
-            )
-        }
+        ContextMenuItem(videoId, lessonItem?.highlights?.any { it.text.isNotBlank() } == true)
         ColourGuideMenuItem { close() }
         if (lesson?.media?.isNotBlank() == true) {
             MenuGroupRow(
