@@ -229,6 +229,19 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
             if (queue.ids.value.isNotEmpty()) playNextInQueue() else ended?.let { playNextInCourse(it) }
         }
         player.onWatched = { finished(it); autoClip(it) }
+        // What plays next waits in the player's own list, so it starts by itself, even with the app closed.
+        player.upNext = { cur -> upcoming(cur) }
+        player.onAdvanced = { ended, started ->
+            finished(ended); autoClip(ended)
+            queue.remove(ended); queue.remove(started)
+            advanced.tryEmit(started)
+        }
+        appScope.launch(kotlinx.coroutines.Dispatchers.Main) { queue.ids.collect { player.queueChanged() } }
+        // No screen of the app on show: only the sound plays, so the phone does not fetch and draw a hidden picture.
+        androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
+            override fun onStart(owner: androidx.lifecycle.LifecycleOwner) = player.setSeen(true)
+            override fun onStop(owner: androidx.lifecycle.LifecycleOwner) = player.setSeen(false)
+        })
         // Save by itself at the first highlight, and keep clipped notes up to date. See NoteKeeper.
         app.obsi.core.data.NoteKeeper.watch(
             appScope,
@@ -534,6 +547,19 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
     val nextReading = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
 
     /** Plays the next lesson in the course when the one playing ends, or points at the next reading lesson. */
+    /** What plays after [current]: your queue first, then the next lesson in the course. Null for a reading or nothing. */
+    fun upcoming(current: String): app.obsilearn.player.PlayerHost.Upcoming? {
+        queue.ids.value.asSequence().filter { it != current }.mapNotNull { library.get(it) }.firstOrNull()?.let { v ->
+            return app.obsilearn.player.PlayerHost.Upcoming(v.meta.id, v.meta.title, v.meta.author, v.resumeSec.takeIf { !v.done } ?: 0.0)
+        }
+        if (queue.ids.value.any { it != current }) return null
+        if (!learn.value.autoNext) return null
+        val n = nextLesson(current) ?: return null
+        if (n.media.isBlank()) return null
+        val v = library.get(n.id) ?: return null
+        return app.obsilearn.player.PlayerHost.Upcoming(n.id, v.meta.title, v.meta.author, v.positionSec.takeIf { !v.done } ?: 0.0)
+    }
+
     private fun playNextInCourse(endedId: String) {
         if (!learn.value.autoNext) return
         val n = nextLesson(endedId) ?: return

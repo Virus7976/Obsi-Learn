@@ -38,6 +38,7 @@ import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -129,8 +130,27 @@ class PlayerHost(
     /** The picture shown on the lock screen and in the notification, for a lesson id. */
     var artworkFor: ((String) -> String?)? = null
 
-    /** Called when a video plays to its end. The queue hooks in here. */
+    /** Called when a video plays to its end and nothing was waiting after it. The queue hooks in here. */
     var onEnded: (() -> Unit)? = null
+
+    /** What plays after a lesson: the next in the queue, or else the next in the course. */
+    class Upcoming(val id: String, val title: String, val author: String, val startSec: Double)
+
+    /** Asked for what plays after [current]. Null when nothing does. */
+    var upNext: ((current: String) -> Upcoming?)? = null
+
+    /** Called when the player went on to the next lesson by itself: the one that ended, the one that started. */
+    var onAdvanced: ((ended: String, started: String) -> Unit)? = null
+
+    /**
+     * The next lesson, already in the player's own list behind this one. Like a music player, it is found
+     * before this lesson ends, so the player goes on by itself, with no gap, even when the app is closed.
+     */
+    private class Ahead(val next: Upcoming, val streams: Streams, val useVideo: Boolean)
+    private var ahead: Ahead? = null
+    private var aheadJob: Job? = null
+    /** "this lesson > next lesson", once tried. A lookup that failed is not tried again every second. */
+    private var aheadKey: String? = null
 
     /** Called with the video id and second to keep, while playing and whenever playback stops or moves on. */
     var onPosition: ((String, Double) -> Unit)? = null
@@ -160,6 +180,7 @@ class PlayerHost(
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _state.update { it.copy(playing = isPlaying) }
+            if (isPlaying) kickPoll()
             if (!isPlaying) savePosition()
         }
 
@@ -176,11 +197,34 @@ class PlayerHost(
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             // You pressed play yourself, so the volume no longer decides.
-            if (playWhenReady) pausedByMute = false
+            if (playWhenReady) { pausedByMute = false; kickPoll() }
         }
 
         override fun onPlaybackParametersChanged(playbackParameters: androidx.media3.common.PlaybackParameters) {
             _state.update { it.copy(speed = playbackParameters.speed) }
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) return
+            val a = ahead ?: return
+            if (mediaItem?.mediaId != a.next.id) return
+            val ended = _state.value.videoId ?: return
+            ahead = null
+            aheadKey = null
+            // Only the playing lesson stays in the list. The next one is added near its end.
+            if (exo.currentMediaItemIndex > 0) exo.removeMediaItems(0, exo.currentMediaItemIndex)
+            job?.cancel()
+            queue?.cancel()
+            queue = null
+            current = a.streams
+            watchedId = null
+            // It starts where you stopped, like opening it yourself.
+            if (a.next.startSec > 1) exo.seekTo((a.next.startSec * 1000).toLong())
+            _state.value = PlayerState(
+                videoId = a.next.id, title = a.next.title, author = a.next.author, playing = exo.isPlaying, speed = _state.value.speed,
+                positionSec = a.next.startSec, videoOn = a.useVideo, canWatch = a.streams.videoUrl != null || a.streams.via == "saved", via = a.streams.via,
+            )
+            main.post { onAdvanced?.invoke(ended, a.next.id) }
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -209,10 +253,27 @@ class PlayerHost(
                 }
                 val now = android.os.SystemClock.uptimeMillis()
                 if (exo.isPlaying && now - lastSave >= SAVE_EVERY_MS) { lastSave = now; savePosition() }
+                if (exo.isPlaying && dur != null && dur - pos <= AHEAD_SEC) loadAhead()
             }
-            // Paused, nothing moves, so there is no reason to redraw five times a second.
-            main.postDelayed(this, if (exo.isPlaying) 200 else 1000)
+            // Paused, nothing moves: the check stops until play is pressed, so a paused phone can sleep.
+            if (exo.isPlaying) main.postDelayed(this, 200)
+            else if (exo.playWhenReady || st.loading) main.postDelayed(this, 1000)
         }
+    }
+
+    private fun kickPoll() {
+        main.removeCallbacks(poll)
+        main.post(poll)
+    }
+
+    /**
+     * False while no screen of the app is on show. Then the picture is not fetched or drawn, only the sound,
+     * like a music app. It saves a lot of battery and data. The picture comes back when you open the app.
+     */
+    fun setSeen(seen: Boolean) {
+        val p = exo.trackSelectionParameters
+        if (p.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO) == !seen) return
+        exo.trackSelectionParameters = p.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !seen).build()
     }
 
     /** Keeps the current second, wherever the app is: reader open, reader closed, or the queue moving on. */
@@ -285,27 +346,76 @@ class PlayerHost(
     }
 
     private fun start(s: Streams, startSec: Double, autoplay: Boolean) {
+        dropAhead()
         current = s
         val st = _state.value
         val useVideo = st.videoOn && s.videoUrl != null
-        val url = if (useVideo) s.videoUrl!! else s.audioUrl
-        http.setUserAgent("ObsiLearn")
-        http.setDefaultRequestProperties(s.headers)
-        val item = MediaItem.Builder()
-            .setUri(url)
-            .setMediaId(st.videoId.orEmpty())
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(st.title)
-                    .setArtist(st.author)
-                    .apply { artworkFor?.invoke(st.videoId.orEmpty())?.takeIf { it.startsWith("http") || it.startsWith("file") || it.startsWith("content") }?.let { setArtworkUri(Uri.parse(it)) } }
-                    .build(),
-            )
-            .build()
-        exo.setMediaItem(item, (startSec * 1000).toLong())
+        exo.setMediaSource(sourceFor(s, st.videoId.orEmpty(), st.title, st.author, useVideo), (startSec * 1000).toLong())
         exo.prepare()
         exo.playWhenReady = autoplay
         _state.update { it.copy(loading = false, error = null, canWatch = s.videoUrl != null || s.via == "saved", via = s.via, videoOn = useVideo) }
+    }
+
+    /** One lesson for the player's list. Each has its own connection settings, so two can sit in the list at once. */
+    private fun sourceFor(s: Streams, id: String, title: String, author: String, useVideo: Boolean): androidx.media3.exoplayer.source.MediaSource {
+        val url = if (useVideo) s.videoUrl!! else s.audioUrl
+        val net = DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(20_000)
+            .setUserAgent("ObsiLearn")
+            .setDefaultRequestProperties(s.headers)
+        // Plays files on the phone (content:// and file://) as well as from the network.
+        val data = RoutingDataSource.Factory(
+            androidx.media3.datasource.DefaultDataSource.Factory(app, net),
+            Smb.Factory { u: String -> finder.sourceFor(u) },
+        )
+        val item = MediaItem.Builder()
+            .setUri(url)
+            .setMediaId(id)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(title)
+                    .setArtist(author)
+                    .apply { artworkFor?.invoke(id)?.takeIf { it.startsWith("http") || it.startsWith("file") || it.startsWith("content") }?.let { setArtworkUri(Uri.parse(it)) } }
+                    .build(),
+            )
+            .build()
+        return DefaultMediaSourceFactory(data).createMediaSource(item)
+    }
+
+    /** Finds what plays next and puts it in the player's list behind this lesson. */
+    private fun loadAhead() {
+        if (ahead != null || aheadJob?.isActive == true || exo.mediaItemCount != 1) return
+        val cur = _state.value.videoId ?: return
+        val n = upNext?.invoke(cur) ?: return
+        val key = "$cur>${n.id}"
+        if (aheadKey == key) return
+        aheadKey = key
+        aheadJob = scope.launch {
+            val s = runCatching { finder.candidates(n.id).firstOrNull() }.getOrNull() ?: return@launch
+            // The lesson or the list changed while it was looked up.
+            if (_state.value.videoId != cur || exo.mediaItemCount != 1) return@launch
+            val useVideo = _state.value.videoOn && s.videoUrl != null
+            exo.addMediaSource(sourceFor(s, n.id, n.title, n.author, useVideo))
+            ahead = Ahead(n, s, useVideo)
+        }
+    }
+
+    /** Takes the waiting lesson out of the player's list. */
+    private fun dropAhead() {
+        aheadJob?.cancel()
+        aheadJob = null
+        aheadKey = null
+        if (ahead != null && exo.mediaItemCount > 1) exo.removeMediaItems(exo.currentMediaItemIndex + 1, exo.mediaItemCount)
+        ahead = null
+    }
+
+    /** The queue or the course changed. If the waiting lesson is no longer next, it goes, and the right one is found later. */
+    fun queueChanged() {
+        val cur = _state.value.videoId
+        val nextId = cur?.let { upNext?.invoke(it)?.id }
+        if (ahead?.next?.id != nextId || (ahead == null && aheadKey != null)) dropAhead()
     }
 
     private fun fail(message: String) {
@@ -381,6 +491,7 @@ class PlayerHost(
 
     fun stop() {
         savePosition()
+        dropAhead()
         job?.cancel()
         queue?.cancel()
         queue = null
@@ -393,5 +504,7 @@ class PlayerHost(
 
     private companion object {
         const val SAVE_EVERY_MS = 5_000L
+        /** How long before the end the next lesson is looked up. */
+        const val AHEAD_SEC = 45.0
     }
 }
