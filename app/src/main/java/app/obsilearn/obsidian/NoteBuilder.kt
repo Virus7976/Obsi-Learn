@@ -44,7 +44,9 @@ object NoteBuilder {
         val ctx = app.obsi.core.ai.HighlightContext.markdown(h, video.highlights, settings.contextInNote)
         // Your note and tags right under the quote, as always; the context after them, in its own callout,
         // so Clips and Obsidian search can tell your words from the AI's.
-        val mine = (if (h.note.isBlank()) body else body + "\n\n" + h.note.trim()) + tagText(h)
+        // The pictures the highlight goes around, under the quote.
+        val withPictures = if (h.pictures.isEmpty()) body else body + "\n\n" + app.obsi.core.data.Highlights.picturesMarkdown(h.pictures)
+        val mine = (if (h.note.isBlank()) withPictures else withPictures + "\n\n" + h.note.trim()) + tagText(h)
         return if (ctx.isEmpty()) mine else mine + "\n\n" + ctx
     }
 

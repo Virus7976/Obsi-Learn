@@ -1,5 +1,6 @@
 package app.obsilearn.ui
 
+import app.obsi.core.data.ArticleDoc as ArticlePictures
 import android.graphics.Point
 import android.graphics.RectF
 import android.graphics.pdf.PdfRenderer
@@ -129,7 +130,7 @@ internal fun PageMarks(
     fun commit(range: IntRange) {
         val doc = built.doc
         val now = app.library.get(itemId)?.highlights ?: return
-        val next = Highlights.apply(now, doc.words, doc::plainText, range.first, range.last, settings.highlightColor)
+        val next = Highlights.apply(now, doc.words, doc::plainText, range.first, range.last, settings.highlightColor) { x, y -> if (settings.showPictures) ArticlePictures.picturesIn(built, x, y) else emptyList() }
         app.library.edit(itemId) { it.copy(highlights = next) }
         onEdit(next.firstOrNull { it.w0 == range.first && it.w1 == range.last }?.id)
     }

@@ -1,5 +1,6 @@
 package app.obsilearn.ui
 
+import app.obsi.core.data.ArticleDoc as ArticlePictures
 import android.graphics.Typeface
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -325,7 +326,7 @@ fun DocTextReader(itemId: String, built: ArticleDoc.Built, note: String, tools: 
                         tv.tapEdges = settings.tapToTurn
                         textTools.attach(tv) { q -> tools.searching = true; query = q; matchCount = tv.search(q); matchAt = if (matchCount > 0) 0 else -1 }
                         tv.onPaint = { a, b, color ->
-                            val next = Highlights.apply(item.highlights, d.words, d::plainText, a, b, color, settings.highlightStyle)
+                            val next = Highlights.apply(item.highlights, d.words, d::plainText, a, b, color, settings.highlightStyle) { x, y -> if (settings.showPictures) ArticlePictures.picturesIn(built, x, y, tv.paintChars) else emptyList() }
                             app.library.edit(itemId) { it.copy(highlights = next) }
                             app.settings.update { s -> s.copy(highlightColor = color) }
                             val made = next.firstOrNull { it.w0 == minOf(a, b) && it.w1 == maxOf(a, b) }

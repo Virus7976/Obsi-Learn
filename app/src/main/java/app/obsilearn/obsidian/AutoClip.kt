@@ -87,7 +87,7 @@ object AutoClip {
             val old = Sender.readText(ctx, existing.uri) ?: return@withContext "Auto-save skipped: could not read ${existing.name}."
             val merged = Updater.merge(old, note, video, s, emptySet())
             if (!merged.changed) return@withContext null
-            if (!Sender.writeText(ctx, existing.uri, merged.text)) return@withContext "Auto-save failed: could not write ${existing.name}."
+            if (!Sender.writeText(ctx, existing.uri, Sender.withVaultPictures(ctx, folderUri, existing.path.substringBeforeLast('/', ""), merged.text))) return@withContext "Auto-save failed: could not write ${existing.name}."
             notePath = existing.path
             message = "Saved to ${existing.name}."
         } else {
