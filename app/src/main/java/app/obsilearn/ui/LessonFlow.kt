@@ -1,5 +1,8 @@
 package app.obsilearn.ui
 
+import app.obsilearn.data.ReadCounter
+import app.obsilearn.data.readTimes
+import app.obsilearn.data.readWhen
 import app.obsi.core.data.ArticleDoc as ArticlePictures
 import android.graphics.Typeface
 import androidx.compose.animation.AnimatedVisibility
@@ -269,6 +272,7 @@ fun DocTextReader(itemId: String, built: ArticleDoc.Built, note: String, tools: 
     var atEnd by remember { mutableStateOf(false) }
     var word by remember(itemId) { mutableStateOf(item.positionSec.toInt()) }
     val restored = remember(itemId) { booleanArrayOf(false) }
+    val reads = remember(itemId) { ReadCounter(if (built.doc.words.isEmpty()) 1.0 else item.positionSec / built.doc.words.size) }
     androidx.activity.compose.BackHandler(enabled = editingId != null) { editingId = null }
     LaunchedEffect(editingId) { if (editingId == null) tview?.stopResize() }
     LaunchedEffect(tools.searching, tview) {
@@ -316,6 +320,7 @@ fun DocTextReader(itemId: String, built: ArticleDoc.Built, note: String, tools: 
                         tv.onScrollDelta = {
                             progress = tv.progress()
                             atEnd = progress > 0.97f
+                            if (restored[0] && reads.at(progress.toDouble())) app.library.edit(itemId) { it.copy(reads = it.reads + 1) }
                             tv.firstVisibleWord().let { w -> if (w >= 0 && restored[0]) word = w }
                         }
                         tv.currentColor = settings.highlightColor

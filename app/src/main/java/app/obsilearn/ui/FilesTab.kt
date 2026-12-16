@@ -1,5 +1,8 @@
 package app.obsilearn.ui
 
+import app.obsilearn.data.ReadCounter
+import app.obsilearn.data.readTimes
+import app.obsilearn.data.readWhen
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -93,6 +96,16 @@ fun LazyListScope.filesTab(
             }
         }
     }
+    // What you read last comes first, so you can go back to it in one tap.
+    val now = if (kind == "all") shown.mapNotNull { f -> items[fileId(f.lessonId, f.uri)]?.let { f to it } }
+        .filter { (_, v) -> v.playedAt > 0 || v.positionSec > 0 }
+        .sortedByDescending { (_, v) -> maxOf(v.playedAt, v.updatedAt) }.take(3) else emptyList()
+    if (now.isNotEmpty()) {
+        item("files-now-h") {
+            Text("Reading now", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp))
+        }
+        items(now, key = { "files-now-" + it.first.lessonId + it.first.uri }) { (f, v) -> FileRow(f, v, f.lessonId in offline, onMore = { onMore(f) }) { onOpen(f) } }
+    }
     shown.groupBy { it.course.id }.forEach { (cid, group) ->
         item("files-h-$cid") {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -125,6 +138,8 @@ private fun FileRow(f: CourseFile, item: SavedVideo?, saved: Boolean, onMore: ()
                 if (f.title != f.lessonTitle) add(f.lessonTitle)
                 add(f.ext.uppercase())
                 if (frac > 0.01f) add("${(frac * 100).toInt()}% read")
+                readTimes(item?.reads ?: 0).takeIf { it.isNotEmpty() }?.let(::add)
+                readWhen(item?.playedAt ?: 0L).takeIf { it.isNotEmpty() }?.let(::add)
             }
             Text(bits.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (frac > 0.01f) LinearProgressIndicator(progress = { frac }, modifier = Modifier.padding(top = 4.dp).fillMaxWidth(0.5f).height(3.dp).clip(RoundedCornerShape(2.dp)), drawStopIndicator = {})

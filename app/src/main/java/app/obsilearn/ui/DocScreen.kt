@@ -1,5 +1,8 @@
 package app.obsilearn.ui
 
+import app.obsilearn.data.ReadCounter
+import app.obsilearn.data.readTimes
+import app.obsilearn.data.readWhen
 import app.obsi.core.ui.ColourGuideMenuItem
 import app.obsi.core.ui.ContextMenuItem
 import app.obsi.core.ui.pdfDarkMatrix
@@ -174,6 +177,8 @@ fun DocScreen(req: DocRequest, onBack: () -> Unit) {
         else -> "text"
     }
     val showText = mode == "text" && r?.built != null
+    // Opening a file is reading it now: it goes to the top of Reading now, in the pages too.
+    LaunchedEffect(itemId) { app.library.edit(itemId) { it.copy(playedAt = System.currentTimeMillis()) } }
     // Reading a file counts as time spent, for the shared stats.
     CountTime(item = lesson?.title ?: req.title)
 
@@ -409,6 +414,14 @@ private fun PdfPages(file: File, itemId: String, built: app.obsi.core.data.Artic
     }
     val start = remember(itemId) { app.docPlaces.of(itemId).page.coerceIn(0, (sizes.size - 1).coerceAtLeast(0)) }
     val state = rememberLazyListState(initialFirstVisibleItemIndex = start)
+    val reads = remember(itemId) { ReadCounter(if (sizes.isEmpty()) 1.0 else start.toDouble() / sizes.size) }
+    LaunchedEffect(itemId) {
+        // The last page counts as the end when you can see it, even with the page before it at the top.
+        androidx.compose.runtime.snapshotFlow {
+            val last = state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            if (sizes.isEmpty()) 0.0 else if (last >= sizes.size - 1) 1.0 else state.firstVisibleItemIndex.toDouble() / sizes.size
+        }.collect { f -> if (reads.at(f)) app.library.edit(itemId) { it.copy(reads = it.reads + 1) } }
+    }
     LaunchedEffect(itemId) {
         androidx.compose.runtime.snapshotFlow { state.firstVisibleItemIndex }.drop(1).debounce(600).collect { p ->
             app.docPlaces.set(itemId) { it.copy(page = p) }

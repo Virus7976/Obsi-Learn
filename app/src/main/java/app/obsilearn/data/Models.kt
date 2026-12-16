@@ -70,6 +70,8 @@ data class SavedVideo(
     val doneAt: Long = 0L,
     /** Last time it played, so what you just watched comes first. */
     val playedAt: Long = 0L,
+    /** For a file: how many times you read it to the end. */
+    val reads: Int = 0,
 ) {
     val done: Boolean get() = doneAt > 0
 
