@@ -72,6 +72,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.widthIn
 import app.obsi.core.ui.ReaderStyle
 import app.obsi.core.ui.TranscriptView
+import app.obsi.core.ui.PictureSheet
 import app.obsi.core.ui.rememberTextTools
 import app.obsi.core.ui.VolumePageTurns
 import app.obsi.core.ui.ReaderBrightness
@@ -237,6 +238,9 @@ fun DocTextReader(itemId: String, built: ArticleDoc.Built, note: String, tools: 
     val screenW = ctx.resources.displayMetrics.widthPixels
     val imageWidth = minOf(style.maxWidthPx, screenW - with(density) { 36.dp.roundToPx() })
     val pictures = rememberPictures(built, imageWidth)
+    val imageUrls = remember(built) { built.images.toMap() }
+    // The picture under a held finger, by its place in the text. Its menu opens on it.
+    var heldPicture by remember(itemId) { mutableStateOf<Int?>(null) }
     // Read aloud, the same as in ObsiRead: the voice reads the file, lights the word and keeps going with the screen off.
     val listen = rememberPageListen(itemId, item.meta.title, "", built)
     SideEffect { tools.listen = listen }
@@ -335,7 +339,9 @@ fun DocTextReader(itemId: String, built: ArticleDoc.Built, note: String, tools: 
                         }
                         tv.onResize = { id, a, b -> app.library.edit(itemId) { it.copy(highlights = Highlights.resize(it.highlights, d.words, d::plainText, id, a, b)) } }
                         tv.onErase = { a, b -> app.library.edit(itemId) { it.copy(highlights = Highlights.erase(it.highlights, d.words, d::plainText, a, b)) } }
-                        tv.bind(d, style, built.styles, pictures, imageWidth)
+                        // A picture held down opens its own menu: highlight it, keep it, share it, copy it.
+                        tv.onImageLongPress = { at, _ -> heldPicture = at; true }
+                        tv.bind(d, style, built.styles, pictures, imageWidth, imageUrls)
                         tv.applyHighlights(colors, runs)
                         tv.applyNotes(noted)
                         if (!restored[0]) {
@@ -372,6 +378,31 @@ fun DocTextReader(itemId: String, built: ArticleDoc.Built, note: String, tools: 
             )
             FileHighlightBar(itemId, editingId, { editingId = null }, snackbar)
         }
+    }
+
+    val held = heldPicture
+    val heldPic = held?.let { pictures[it] }
+    if (held != null && heldPic != null) {
+        val url = imageUrls[held]
+        PictureSheet(
+            bitmap = heldPic,
+            url = url,
+            title = item.meta.title,
+            onSaid = { message -> scope.launch { snackbar.showSnackbar(message) } },
+            onDismiss = { heldPicture = null },
+            highlighted = url?.let { Highlights.ofPicture(item.highlights, it) } != null,
+            onHighlight = url?.let { u -> {
+                val had = Highlights.ofPicture(item.highlights, u)
+                if (had != null) editingId = had.id
+                else if (d.words.isNotEmpty()) {
+                    // The picture's place is the first word after it.
+                    val after = d.words.indexOfFirst { it.charStart > held }.let { if (it < 0) d.words.lastIndex else it }
+                    val next = Highlights.addPicture(item.highlights, d.words, u, after, settings.highlightColor)
+                    app.library.edit(itemId) { it.copy(highlights = next) }
+                    editingId = Highlights.ofPicture(next, u)?.id
+                }
+            } },
+        )
     }
 
     if (tools.contents) ContentsSheet(heads, hereHead, onDismiss = { tools.contents = false }) { h ->
