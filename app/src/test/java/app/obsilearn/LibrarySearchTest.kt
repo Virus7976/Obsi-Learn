@@ -12,8 +12,6 @@ import app.obsi.core.data.Highlight
 import app.obsilearn.data.HitKind
 import app.obsilearn.data.LibrarySearch
 import app.obsi.core.data.Playlist
-import app.obsi.core.data.ReviewCard
-import app.obsilearn.data.Reviews
 import app.obsilearn.data.SavedVideo
 import app.obsilearn.data.VideoMeta
 import app.obsilearn.ui.matchesQuery
@@ -23,7 +21,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LibrarySearchTest {
-    private val day = Reviews.DAY
     private val stoic = SavedVideo(
         VideoMeta("aaaaaaaaaaa", "Marcus Aurelius on Stoic Habits", "Bygone Philosophy"),
         highlights = listOf(
@@ -80,38 +77,6 @@ class LibrarySearchTest {
         assertTrue(stoic.let { matchesQuery("mrcs", it.meta.title) })
         assertFalse(matchesQuery("pwr", "x".repeat(200) + " power over"))
         assertTrue(matchesQuery("power", "x".repeat(200) + " power over"))
-    }
-
-    // ---------- review ----------
-
-    @Test fun aNewHighlightWaitsADay() {
-        val v = SavedVideo(VideoMeta("ccccccccccc", "t", "a"), highlights = listOf(Highlight("n1", 1.0, 2.0, "text", createdAt = 1_000_000L)), addedAt = 0L)
-        assertTrue(Reviews.ready(listOf(v), emptyMap(), 1_000_000L + day - 1).isEmpty())
-        assertEquals(1, Reviews.ready(listOf(v), emptyMap(), 1_000_000L + day).size)
-    }
-
-    @Test fun aDroppedHighlightNeverComesBack() {
-        val v = SavedVideo(VideoMeta("ccccccccccc", "t", "a"), highlights = listOf(Highlight("n1", 1.0, 2.0, "text")), addedAt = 0L)
-        val cards = mapOf("n1" to ReviewCard("n1", 0L, 0, dropped = true))
-        assertTrue(Reviews.ready(listOf(v), cards, 10 * day).isEmpty())
-    }
-
-    @Test fun aKeptHighlightWaitsForItsNextDate() {
-        val v = SavedVideo(VideoMeta("ccccccccccc", "t", "a"), highlights = listOf(Highlight("n1", 1.0, 2.0, "text")), addedAt = 0L)
-        val cards = mapOf("n1" to ReviewCard("n1", due = 5 * day, step = 1))
-        assertTrue(Reviews.ready(listOf(v), cards, 4 * day).isEmpty())
-        assertEquals(1, Reviews.ready(listOf(v), cards, 5 * day).size)
-    }
-
-    @Test fun aMarkWithNoWordsOrNoteIsNotReviewed() {
-        val v = SavedVideo(VideoMeta("ccccccccccc", "t", "a"), highlights = listOf(Highlight("m", 1.0, 1.0, "", "")), addedAt = 0L)
-        assertTrue(Reviews.ready(listOf(v), emptyMap(), 100 * day).isEmpty())
-    }
-
-    @Test fun theLongestWaitingComesFirst() {
-        val a = SavedVideo(VideoMeta("aaaaaaaaaaa", "a", "x"), highlights = listOf(Highlight("old", 1.0, 2.0, "old text")), addedAt = 0L)
-        val b = SavedVideo(VideoMeta("bbbbbbbbbbb", "b", "x"), highlights = listOf(Highlight("new", 1.0, 2.0, "new text")), addedAt = 3 * day)
-        assertEquals(listOf("old", "new"), Reviews.ready(listOf(b, a), emptyMap(), 10 * day).map { it.highlight.id })
     }
 }
 

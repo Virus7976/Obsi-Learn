@@ -163,7 +163,11 @@ fun HomeScreen(
     val reviewCards by app.reviews.cards.collectAsState()
     val othersDue = rememberOthersDue()
     val videoKey = remember(videos) { videos.contentKey() }
-    val dueCount = remember(videoKey, reviewCards) { app.reviews.due(videos).size } + othersDue
+    val vocabWords by remember { Vocabulary.get(app) }.words.collectAsState()
+    // The same count Review shows: highlights you picked to memorize, and saved words, within the daily limits.
+    val dueCount = remember(videoKey, reviewCards, vocabWords, settings.reviewNewPerDay, settings.reviewMaxPerDay) {
+        runCatching { app.reviews.todayCount(videos, vocabWords, settings.reviewNewPerDay, settings.reviewMaxPerDay) }.getOrDefault(0)
+    } + othersDue
 
     LaunchedEffect(incoming) { if (incoming != null) onConsumed() }
 

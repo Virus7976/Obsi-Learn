@@ -1,5 +1,6 @@
 package app.obsilearn.ui
 
+import app.obsi.core.ui.HighlightNoteBar
 import app.obsi.core.data.ReadCounter
 import app.obsi.core.data.readTimes
 import app.obsi.core.data.readWhen
@@ -488,6 +489,7 @@ fun FileHighlightBar(itemId: String, editingId: String?, onClose: () -> Unit, sn
                 },
                 onPlay = null,
                 onClose = onClose,
+                reviews = app.reviews,
             )
         }
     }
