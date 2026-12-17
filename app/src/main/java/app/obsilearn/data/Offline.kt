@@ -69,20 +69,41 @@ class Offline(private val context: Context, private val store: CourseStore) {
 
     private fun list(id: String) = File(dir, "$id.files")
 
+    /** A saved file's name in [filesDir], from one line of a lesson's list: "name", or "name<TAB>address". */
+    private fun nameOf(line: String) = line.substringBefore('\t')
+
+    private val _files = MutableStateFlow(scanFiles())
+    /**
+     * The addresses of the single files kept on the phone. A list saved before addresses were kept marks
+     * its whole lesson as "lesson:<id>".
+     */
+    val files: StateFlow<Set<String>> = _files.asStateFlow()
+
+    private fun scanFiles(): Set<String> = dir.listFiles().orEmpty().filter { it.name.endsWith(".files") }.flatMap { f ->
+        val lines = runCatching { f.readLines() }.getOrDefault(emptyList()).filter { it.isNotBlank() }
+        val uris = lines.mapNotNull { it.split('\t').getOrNull(1) }
+        if (uris.size < lines.size) uris + ("lesson:" + f.name.removeSuffix(".files")) else uris
+    }.toSet()
+
+    /** True when the file [uri] of [lessonId] is kept on the phone. */
+    fun fileSaved(lessonId: String, uri: String, kept: Set<String> = _files.value) = uri in kept || ("lesson:$lessonId") in kept
+
     /** Saves the lesson's page and files next to its video. A file that fails is skipped; the video still counts. */
     private fun keepFiles(id: String): Int {
-        val (course, _, lesson) = store.find(id) ?: return 0
+        val (course, _, _) = store.find(id) ?: return 0
         val fetch = fetchFile ?: return 0
         val names = ArrayList<String>()
-        (listOf(lesson.page).filter { it.isNotBlank() } + lesson.resources.map { it.uri }).forEach { uri ->
+        // The lesson's own files, and the loose files of its module that it holds.
+        course.filesOf(id).map { it.first }.distinct().forEach { uri ->
             runCatching {
                 val src = fetch(course.sourceId, uri)
                 val to = File(filesDir, src.name)
                 if (to.length() == 0L) src.copyTo(to, overwrite = true)
-                names += to.name
+                names += to.name + "\t" + uri
             }
         }
         if (names.isNotEmpty()) list(id).writeText(names.joinToString("\n"))
+        _files.value = scanFiles()
         return names.size
     }
 
@@ -92,7 +113,7 @@ class Offline(private val context: Context, private val store: CourseStore) {
     fun mode(id: String): String? = _saved.value[id]
 
     fun sizeMb(id: String): Double = ((mode(id)?.let { file(id, it).length() } ?: 0L) +
-        (list(id).takeIf { it.exists() }?.readLines()?.sumOf { File(filesDir, it).length() } ?: 0L)) / 1_048_576.0
+        (list(id).takeIf { it.exists() }?.readLines()?.sumOf { File(filesDir, nameOf(it)).length() } ?: 0L)) / 1_048_576.0
     fun totalMb(): Double = (dir.listFiles().orEmpty().sumOf { it.length() } + filesDir.listFiles().orEmpty().sumOf { it.length() }) / 1_048_576.0
 
     /** The saved copy, for the player. A video copy also has the picture. */
@@ -106,8 +127,9 @@ class Offline(private val context: Context, private val store: CourseStore) {
     fun remove(id: String) {
         jobs.remove(id)?.cancel()
         file(id, "video").delete(); file(id, "audio").delete()
-        list(id).takeIf { it.exists() }?.let { l -> l.readLines().forEach { File(filesDir, it).delete() }; l.delete() }
+        list(id).takeIf { it.exists() }?.let { l -> l.readLines().forEach { File(filesDir, nameOf(it)).delete() }; l.delete() }
         _saved.update { it - id }
+        _files.value = scanFiles()
     }
 
     private fun toast(text: String) = main.post { android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show() }

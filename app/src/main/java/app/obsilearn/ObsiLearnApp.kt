@@ -14,6 +14,7 @@ import app.obsi.core.share.*
 import android.app.Application
 import app.obsilearn.data.Library
 import app.obsilearn.data.SourceErrors
+import app.obsilearn.data.fraction
 import app.obsi.core.data.PlayQueue
 import app.obsi.core.data.Playlists
 import app.obsi.core.data.SettingsStore
@@ -102,6 +103,7 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
         app.obsi.core.share.SharedHighlights.source = ::sharedHighlights
         app.obsi.core.share.SharedSetup.source = { app.obsi.core.share.SharedSetup.of(settings.value) }
         app.obsi.core.share.SharedStyle.source = { app.obsi.core.share.ObsiStyle.of(settings.value) }
+        app.obsi.core.share.SharedSettings.source = { settings.value }
         app.obsi.core.share.SharedReview.due = { reviews.due(library.videos.value).map { shared(it.video, it.highlight) } }
         app.obsi.core.share.SharedReview.act = { key, action -> reviews.act(key, action) }
         app.obsi.core.share.SharedSearch.source = { q ->
@@ -167,7 +169,13 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
         // Highlights, places and review, the same on every device, through files in the vault.
         app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection("library", app.obsilearn.data.SavedVideo.serializer(), { it.meta.id }, { library.videos.value }, { library.replaceAll(it) }, library.videos))
         app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection("review", app.obsi.core.data.ReviewCard.serializer(), { it.id }, { reviews.cards.value.values.toList() }, { reviews.replaceAll(it) }, reviews.cards))
+        app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection("playlists", app.obsi.core.data.Playlist.serializer(), { it.id }, { playlists.all.value }, { playlists.replaceAll(it) }, playlists.all))
         app.obsi.core.share.DeviceSync.start(this)
+        // Picked highlights go to the vault for the Spaced Writing plugin.
+        app.obsi.core.share.ReviewShare.start(this, reviews)
+        // A note in the vault for each word saved here. Settings > AI > Word notes.
+        app.obsi.core.ai.WordNotes.start(this)
+        app.obsi.core.ui.Dictionary.start(this)
         queue = PlayQueue(settings)
         learn = app.obsilearn.data.LearnSettingsStore(this)
         courses = app.obsilearn.data.CourseStore(this)
@@ -188,6 +196,21 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
         app.obsi.core.speech.Pcm.customSource = { u -> if (u.scheme == "smb") app.obsilearn.data.Smb.media(courses.sourceFor(u.toString()), u.toString()) else null }
         transcriber = app.obsilearn.data.Transcriber(this, courses, offline, library) { learn.value }
         player = PlayerHost(this, app.obsilearn.data.LessonStreams(courses) { offline }) { settings.value }
+        // How long a lesson is, once the player knows: "N min left", progress bars and notes need it.
+        player.onDuration = { id, sec ->
+            val d = sec.toInt()
+            if (d > 0 && library.get(id)?.meta?.let { !it.isFile && it.durationSec != d } == true) library.edit(id) { it.copy(meta = it.meta.copy(durationSec = d)) }
+        }
+        // A failure away from home, or with no network, says so, not a raw error.
+        SourceErrors.network = {
+            val cm = getSystemService(android.net.ConnectivityManager::class.java)
+            val caps = cm?.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+            SourceErrors.Net(
+                online = caps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true,
+                local = caps != null && (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)),
+            )
+        }
+        player.explain = { e -> SourceErrors.say(e, player.state.value.videoId?.let { courses.find(it) }?.first?.sourceId?.let { courses.source(it) }) }
         player.artworkFor = { id -> library.get(id)?.meta?.image?.let { img -> if (img.startsWith("hub")) courses.find(id)?.let { courses.playable(it.first.sourceId, img).first } else img } }
         // Every lesson has a place in the library, so search, highlights and review work for all of them.
         appScope.launch { courses.state.collect { library.sync(lessonMetas()) } }
@@ -242,7 +265,7 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
         // No screen of the app on show: only the sound plays, so the phone does not fetch and draw a hidden picture.
         androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
             override fun onStart(owner: androidx.lifecycle.LifecycleOwner) = player.setSeen(true)
-            override fun onStop(owner: androidx.lifecycle.LifecycleOwner) = player.setSeen(false)
+            override fun onStop(owner: androidx.lifecycle.LifecycleOwner) { player.setSeen(false); player.savePosition() }
         })
         // Save by itself at the first highlight, and keep clipped notes up to date. See NoteKeeper.
         app.obsi.core.data.NoteKeeper.watch(
@@ -257,6 +280,15 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
         appScope.launch {
             settings.state.map { it.reviewReminder to it.reviewHour }.distinctUntilChanged().collect { (on, hour) ->
                 ReviewReminder.schedule(this@ObsiLearnApp, on, hour)
+            }
+        }
+        // Listening to a file keeps your place in it, like reading does. At most every 10 seconds.
+        var lastListenPlace = 0L
+        app.obsi.core.speech.ReadAloud.get(this).onPlace = { id, word ->
+            val now = System.currentTimeMillis()
+            if (now - lastListenPlace > 10_000 && library.get(id)?.meta?.isFile == true) {
+                lastListenPlace = now
+                appScope.launch { library.edit(id) { it.copy(positionSec = word.toDouble(), playedAt = now) } }
             }
         }
         seedFromBundledClipperSettings()
@@ -293,6 +325,7 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
                 app.obsilearn.data.VideoMeta(
                     id = l.id, title = l.title, author = c.title, description = m.title,
                     link = "obsilearn://lesson/" + l.id, image = c.cover, course = c.title, module = m.title,
+                    durationSec = l.duration, published = app.obsilearn.data.publishedDate(l.published),
                 )
             }
         }
@@ -449,9 +482,13 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
             val input = if (uri.startsWith("content:")) contentResolver.openInputStream(android.net.Uri.parse(uri)) ?: error("The file is gone.")
             else courses.open(sourceId, uri)
             val tmp = java.io.File(dir, f.name + ".part")
-            input.use { i -> tmp.outputStream().use { o -> i.copyTo(o) } }
-            tmp.renameTo(f)
-        }
+            try {
+                input.use { i -> tmp.outputStream().use { o -> i.copyTo(o) } }
+                app.obsilearn.data.FileCache.move(tmp, f)
+            } finally { tmp.delete() }
+            // The cache stays under its size: the files opened longest ago go.
+            app.obsilearn.data.FileCache.trim(dir, keep = f)
+        } else f.setLastModified(System.currentTimeMillis())
         return f
     }
 
@@ -479,36 +516,43 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
      * A file's text, built the same way the reader builds it, so the highlights' word numbers match.
      * Null when the file cannot be reached or has no text (a scan).
      */
-    fun fileDoc(meta: app.obsilearn.data.VideoMeta): app.obsi.core.data.TranscriptDoc? = runCatching {
+    fun fileDoc(meta: app.obsilearn.data.VideoMeta): app.obsi.core.data.TranscriptDoc? = fileBuilt(meta)?.doc
+
+    /** A file's text laid out for the reader, or null. */
+    fun fileBuilt(meta: app.obsilearn.data.VideoMeta): app.obsi.core.data.ArticleDoc.Built? = runCatching {
         val sourceId = courses.find(meta.parent)?.first?.sourceId.orEmpty()
         val f = localFile(sourceId, meta.file)
         val ext = meta.ext.ifBlank { app.obsilearn.ui.DocNav.ext(meta.file) }
         val out = app.obsilearn.data.DocText.build(f, ext, java.io.File(cacheDir, "pdf-pictures"), learn.state.value.cleanPdf) { src ->
             runCatching { android.net.Uri.fromFile(localFile(sourceId, app.obsilearn.data.DocText.resolve(meta.file, src))).toString() }.getOrNull()
         }
-        app.obsilearn.data.DocText.article(out!!.html, meta.title).doc.takeIf { it.words.isNotEmpty() }
+        app.obsilearn.data.DocText.article(out!!.html, meta.title).takeIf { it.doc.words.isNotEmpty() }
     }.onFailure { android.util.Log.w("ObsiLearn", "file text failed", it) }.getOrNull()
 
+    /** What the voice reads for a file, for Read aloud's saved audio. Null for a lesson or a file with no text. */
+    suspend fun listenDoc(id: String): app.obsi.core.speech.ListenDoc? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val meta = library.get(id)?.meta?.takeIf { it.isFile } ?: return@withContext null
+        fileBuilt(meta)?.let { app.obsi.core.speech.ListenSkip.ofArticle(id, meta.title, meta.course.ifBlank { meta.author }, it) }
+    }
+
     fun fileItem(lessonId: String, uri: String, title: String, ext: String): String? {
+        val meta = fileMeta(lessonId, uri, title, ext) ?: return null
+        if (library.get(meta.id) == null) library.sync(listOf(meta))
+        return meta.id
+    }
+
+    private fun fileMeta(lessonId: String, uri: String, title: String, ext: String): app.obsilearn.data.VideoMeta? {
         val (c, m, l) = courses.find(lessonId) ?: return null
         val id = fileId(lessonId, uri)
-        if (library.get(id) == null) library.sync(listOf(app.obsilearn.data.VideoMeta(
+        return app.obsilearn.data.VideoMeta(
             id = id, title = title.ifBlank { l.title }, author = c.title, description = l.title,
             link = "obsilearn://file/$id", image = c.cover, course = c.title, module = m.title,
             parent = lessonId, file = uri, ext = ext,
-        )))
-        return id
+        )
     }
 
     /** Where a highlight is, for people: a time in a lesson, or how far in for a file. */
-    fun placeOf(id: String, at: Double): String {
-        val meta = library.get(id)?.meta
-        if (meta?.isFile == true) {
-            val pct = if (meta.words > 0) (at * 100 / meta.words).toInt().coerceIn(0, 100) else -1
-            return when { pct < 0 -> meta.ext.uppercase(); pct < 1 -> "Start of the " + meta.ext.uppercase(); else -> "$pct% in" }
-        }
-        return Transcripts.formatTime(at)
-    }
+    fun placeOf(id: String, at: Double): String = app.obsilearn.data.placeLabel(library.get(id)?.meta, at)
 
     private val _indexing = kotlinx.coroutines.flow.MutableStateFlow<Map<String, Float>>(emptyMap())
     /** Courses whose files are being read for search, 0..1. */
@@ -521,26 +565,33 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
     fun indexFiles(courseId: String, done: (String) -> Unit) {
         val c = courses.course(courseId) ?: return
         if (courseId in _indexing.value) return
-        val files = c.lessons.flatMap { l -> (listOf(Triple(l.page, l.title, "html")).filter { it.first.isNotBlank() } + l.resources.map { Triple(it.uri, it.title, it.ext) }).map { l to it } }
+        // Every lesson's files, and each module's loose files under the lesson that holds them.
+        val files = c.lessons.flatMap { l -> c.filesOf(l.id).map { l to it } }.distinctBy { it.second.first }
         if (files.isEmpty()) { done("This course has no files to read."); return }
         _indexing.value = _indexing.value + (courseId to 0f)
         appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             var ok = 0
+            // Every file gets its item with one write, and the word counts are written once at the end.
+            val fresh = files.mapNotNull { (l, f) -> fileMeta(l.id, f.first, f.second, f.third)?.takeIf { library.get(it.id) == null } }
+            if (fresh.isNotEmpty()) library.sync(fresh)
+            val counts = HashMap<String, Int>()
             files.forEachIndexed { i, (l, f) ->
                 val (uri, title, ext) = f
                 runCatching {
-                    val id = fileItem(l.id, uri, title, ext) ?: return@runCatching
+                    val id = fileId(l.id, uri)
+                    if (library.get(id) == null) return@runCatching
                     if (textIndex.has(id)) { ok++; return@runCatching }
                     val local = localFile(c.sourceId, uri)
                     val out = app.obsilearn.data.DocText.build(local, ext, cleanPdf = learn.state.value.cleanPdf) ?: return@runCatching
                     val built = app.obsilearn.data.DocText.article(out.html, title)
                     if (built.doc.words.isEmpty()) return@runCatching
                     textIndex.putFile(id, built.doc.words.map { w -> built.doc.text.substring(w.charStart, w.charEnd) })
-                    library.edit(id) { it.copy(meta = it.meta.copy(words = built.doc.words.size)) }
+                    counts[id] = built.doc.words.size
                     ok++
                 }
                 _indexing.value = _indexing.value + (courseId to (i + 1f) / files.size)
             }
+            if (counts.isNotEmpty()) library.editAll(counts.keys) { it.copy(meta = it.meta.copy(words = counts[it.meta.id] ?: it.meta.words)) }
             _indexing.value = _indexing.value - courseId
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                 done(if (ok == files.size) "All ${files.size} files can be searched now." else "$ok of ${files.size} files can be searched now. The rest have no text that can be read.")
@@ -549,7 +600,10 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
     }
 
     /** What went wrong, in words a person can act on. */
-    fun explain(e: Throwable?): String = e?.let { app.obsilearn.data.SourceErrors.say(it) } ?: "Something went wrong. Try again."
+    fun explain(e: Throwable?, sourceId: String = ""): String = e?.let { SourceErrors.say(it, courses.source(sourceId)) } ?: "Something went wrong. Try again."
+
+    /** True when the item has a video or sound to play: not a file, not a reading lesson. */
+    fun playable(id: String): Boolean = courses.find(id)?.third?.media?.isNotBlank() == true
 
     /** The lesson after this one in its course, or null at the end. */
     fun nextLesson(id: String): app.obsilearn.data.Lesson? {
@@ -565,10 +619,11 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
     /** Plays the next lesson in the course when the one playing ends, or points at the next reading lesson. */
     /** What plays after [current]: your queue first, then the next lesson in the course. Null for a reading or nothing. */
     fun upcoming(current: String): app.obsilearn.player.PlayerHost.Upcoming? {
-        queue.ids.value.asSequence().filter { it != current }.mapNotNull { library.get(it) }.firstOrNull()?.let { v ->
+        val queued = queue.ids.value.filter { it != current && playable(it) }
+        queued.asSequence().mapNotNull { library.get(it) }.firstOrNull()?.let { v ->
             return app.obsilearn.player.PlayerHost.Upcoming(v.meta.id, v.meta.title, v.meta.author, v.resumeSec.takeIf { !v.done } ?: 0.0)
         }
-        if (queue.ids.value.any { it != current }) return null
+        if (queued.isNotEmpty()) return null
         if (!learn.value.autoNext) return null
         val n = nextLesson(current) ?: return null
         if (n.media.isBlank()) return null
@@ -608,12 +663,39 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
     /** Adds a video link or file as a lesson in "Links", and returns the lesson id. */
     suspend fun addLink(link: String): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val sid = "links"
+        val kept = keepLink(link.trim())
         val s = courses.source(sid)
-        val lines = (s?.uri.orEmpty().lines().filter { it.isNotBlank() } + link.trim()).distinct()
+        val lines = (s?.uri.orEmpty().lines().filter { it.isNotBlank() } + kept).distinct()
         courses.addSource(app.obsilearn.data.Source(sid, "links", "Links", lines.joinToString("\n"), addedAt = s?.addedAt ?: System.currentTimeMillis()))
         // Off the screen's thread: a scan that waits must never freeze the app.
         runCatching { courses.scan(sid) }
-        app.obsilearn.data.Layout.id(sid, link.trim())
+        app.obsilearn.data.Layout.id(sid, kept)
+    }
+
+    /**
+     * A video opened or shared from a file app may be read only for a moment. Keep the right to read it for
+     * good when the app that sent it allows that; else copy the file into the app, so it still plays later.
+     */
+    private fun keepLink(link: String): String {
+        if (!link.startsWith("content:")) return link
+        val uri = android.net.Uri.parse(link)
+        val kept = runCatching { contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }.isSuccess
+        if (kept) return link
+        return runCatching {
+            val name = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }.orEmpty()
+                .replace(Regex("[^A-Za-z0-9._ -]"), "_").ifBlank { "video.mp4" }
+            val dir = java.io.File(filesDir, "links").also { it.mkdirs() }
+            val to = java.io.File(dir, app.obsilearn.data.Layout.id(link).take(8) + "-" + name)
+            if (to.length() == 0L) {
+                val tmp = java.io.File(dir, to.name + ".part")
+                try {
+                    (contentResolver.openInputStream(uri) ?: error("The file is gone.")).use { i -> tmp.outputStream().use { o -> i.copyTo(o) } }
+                    app.obsilearn.data.FileCache.move(tmp, to)
+                } finally { tmp.delete() }
+            }
+            android.net.Uri.fromFile(to).toString()
+        }.getOrDefault(link)
     }
 
     /** Reads a source again and tells you how it went. */
@@ -621,7 +703,7 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
         appScope.launch {
             val msg = runCatching { courses.scan(sourceId) }.fold(
                 { n -> if (n == 0) "No lessons found there." else if (n == 1) "Found 1 course." else "Found $n courses." },
-                { e -> SourceErrors.say(e) },
+                { e -> SourceErrors.say(e, courses.source(sourceId)) },
             )
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { done(msg) }
         }
@@ -636,16 +718,37 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
         library.remove(id)
     }
 
-    /** Done by hand. It works like watching to the end, and a finished video has no place in the queue. */
-    fun setDone(id: String, done: Boolean) {
-        if (done) { markWatched(id); queue.remove(id) }
-        else library.edit(id) { it.copy(doneAt = 0L) }
+    /** Done by hand. A finished video has no place in the queue. It is not counted as a finish in the stats. */
+    fun setDone(id: String, done: Boolean) = setDone(listOf(id), done)
+
+    /** Many lessons done or not done at once, with one write. Only a real watch or read counts in the stats. */
+    fun setDone(ids: Collection<String>, done: Boolean) {
+        if (ids.isEmpty()) return
+        val set = ids.toHashSet()
+        val now = System.currentTimeMillis()
+        library.editAll(set) { if (done) (if (it.done) it else it.copy(doneAt = now)) else it.copy(doneAt = 0L) }
+        if (done) {
+            ids.forEach { queue.remove(it) }
+            leavePlaylists(set)
+        }
     }
 
     /** A lesson was watched or read to the end: done, and one more watch in its course's history. */
     fun finished(id: String) {
+        if (library.get(id)?.done == false) app.obsi.core.data.Activity.log(this).finished()
         markWatched(id)
         courses.find(id)?.first?.let { rounds.recordWatch(it.id, id) }
+    }
+
+    /**
+     * A file was read to the end: one more read, and it is done, so it leaves "Pick up where you left off".
+     * The first time counts as a finish in the stats.
+     */
+    fun fileRead(id: String) {
+        val was = library.get(id) ?: return
+        if (!was.done) app.obsi.core.data.Activity.log(this).finished()
+        val now = System.currentTimeMillis()
+        library.edit(id) { it.copy(reads = it.reads + 1, doneAt = if (it.done) it.doneAt else now) }
     }
 
     /** Starts the course again: every lesson not done and back at the start. The round before is kept. */
@@ -654,17 +757,23 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
         val done = c.lessons.count { library.get(it.id)?.done == true }
         rounds.startNew(courseId, done, c.lessons.size)
         val now = System.currentTimeMillis()
-        c.lessons.forEach { l -> library.edit(l.id) { it.copy(doneAt = 0L, positionSec = 0.0, playedAt = now) } }
+        library.editAll(c.lessons.mapTo(HashSet()) { it.id }) { it.copy(doneAt = 0L, positionSec = 0.0, playedAt = now) }
     }
 
     /** A video was watched to the end. It counts as done, and leaves every playlist that is set to drop watched videos. */
     fun markWatched(id: String) {
-        if (library.get(id)?.done == false) app.obsi.core.data.Activity.log(this).finished()
         library.edit(id) { if (it.done) it else it.copy(doneAt = System.currentTimeMillis()) }
-        playlists.all.value.filter { it.removeWhenWatched && id in it.videoIds }.forEach { p ->
-            playlists.removeVideo(p.id, id)
-            // An imported playlist hides its videos from the library. Let this one go there.
-            if (library.get(id)?.playlistId == p.id) library.edit(id) { it.copy(playlistId = "") }
+        leavePlaylists(setOf(id))
+    }
+
+    private fun leavePlaylists(ids: Set<String>) {
+        for (p in playlists.all.value) {
+            if (!p.removeWhenWatched) continue
+            for (id in p.videoIds.filter { it in ids }) {
+                playlists.removeVideo(p.id, id)
+                // An imported playlist hides its videos from the library. Let this one go there.
+                if (library.get(id)?.playlistId == p.id) library.edit(id) { it.copy(playlistId = "") }
+            }
         }
     }
 
@@ -676,6 +785,8 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
         while (true) {
             val id = queue.pop() ?: return
             val v = library.get(id) ?: continue
+            // A reading lesson or a file has nothing to play.
+            if (!playable(id)) continue
             // Starts where you stopped, like opening it yourself.
             player.load(id, v.meta.title, v.meta.author, v.resumeSec.takeIf { !v.done } ?: 0.0, force = true)
             advanced.tryEmit(id)
@@ -691,6 +802,40 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
     }
 
     override fun previewLockScreen(context: android.content.Context) = LockScreenActivity.launch(context)
+
+    /** Settings › Export: highlights, lessons and files, and podcasts. */
+    override fun exportChoices(): List<app.obsi.core.ui.ExportChoice> {
+        val ex = app.obsi.core.data.Export
+        val all = library.videos.value
+        val marked = all.filter { it.highlights.isNotEmpty() }
+        val lessons = all.filter { !it.meta.isFile }
+        val files = all.filter { it.meta.isFile }
+        val feeds = courses.state.value.sources.filter { it.kind == "feed" }
+        return buildList {
+            add(app.obsi.core.ui.ExportChoice("hl", "Highlights", "ObsiLearn highlights", count = marked.sumOf { it.highlights.size }, title = "Highlights", highlights = { marked.map(::exportSource) }))
+            add(app.obsi.core.ui.ExportChoice("lessons", "Lessons", "ObsiLearn lessons", count = lessons.size, title = "Lessons", rows = { lessons.map(::exportRow) }))
+            if (files.isNotEmpty()) add(app.obsi.core.ui.ExportChoice("files", "Files", "ObsiLearn files", count = files.size, title = "Files", rows = { files.map(::exportRow) }))
+            if (feeds.isNotEmpty()) add(app.obsi.core.ui.ExportChoice(
+                "feeds", "Podcasts", "ObsiLearn podcasts", formats = listOf(app.obsi.core.data.Export.Format.Opml) + ex.Formats, count = feeds.size, title = "Podcasts",
+                rows = { feeds.map { app.obsi.core.data.Export.Row(title = it.name.ifBlank { it.uri }, url = it.uri, added = it.addedAt) } },
+                // OPML is made here; the other formats come from the rows.
+                build = { ex.opml(feeds.map { it.name.ifBlank { it.uri } to it.uri }, "ObsiLearn podcasts") },
+            ))
+        }
+    }
+
+    private fun exportSource(v: app.obsilearn.data.SavedVideo) = app.obsi.core.data.Export.Source(
+        v.meta.title, v.meta.course.ifBlank { v.meta.author }, v.meta.url, v.highlights,
+        place = { h -> placeOf(v.meta.id, h.startSec) },
+    )
+
+    private fun exportRow(v: app.obsilearn.data.SavedVideo) = app.obsi.core.data.Export.Row(
+        title = v.meta.title, author = v.meta.course.ifBlank { v.meta.author }, url = v.meta.url, site = v.meta.module,
+        kind = if (v.meta.isFile) v.meta.ext.uppercase() else "Lesson",
+        added = v.addedAt, done = v.done, progress = (v.fraction() * 100).toInt(),
+        tags = v.tags, lists = playlists.all.value.filter { v.meta.id in it.videoIds }.map { it.title },
+        highlights = v.highlights.size,
+    )
 
     @androidx.compose.runtime.Composable
     override fun IconPicker() = app.obsilearn.ui.AppIconPicker()

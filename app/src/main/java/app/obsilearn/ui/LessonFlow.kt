@@ -288,6 +288,15 @@ fun DocTextReader(itemId: String, built: ArticleDoc.Built, note: String, tools: 
     }
     val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    // A link to a place in this file while it is open already.
+    val pending by app.pendingSeek.collectAsState()
+    LaunchedEffect(pending, tview) {
+        val p = pending ?: return@LaunchedEffect
+        val tv = tview ?: return@LaunchedEffect
+        if (p.first != itemId || !restored[0]) return@LaunchedEffect
+        tv.post { tv.scrollToWord(p.second.toInt()) }
+        app.pendingSeek.value = null
+    }
 
     val hereHead = heads.indexOfLast { it.word <= word }
     // A file reads like a book: Look up, Translate, page turns with the volume keys, brightness.
@@ -320,7 +329,7 @@ fun DocTextReader(itemId: String, built: ArticleDoc.Built, note: String, tools: 
                         tv.onScrollDelta = {
                             progress = tv.progress()
                             atEnd = progress > 0.97f
-                            if (restored[0] && reads.at(progress.toDouble())) app.library.edit(itemId) { it.copy(reads = it.reads + 1) }
+                            if (restored[0] && reads.at(progress.toDouble())) app.fileRead(itemId)
                             tv.firstVisibleWord().let { w -> if (w >= 0 && restored[0]) word = w }
                         }
                         tv.currentColor = settings.highlightColor
@@ -351,7 +360,10 @@ fun DocTextReader(itemId: String, built: ArticleDoc.Built, note: String, tools: 
                         tv.applyNotes(noted)
                         if (!restored[0]) {
                             restored[0] = true
-                            val w = item.positionSec.toInt()
+                            // A highlight's link or a search hit opens at its word; else where you stopped.
+                            val asked = app.pendingSeek.value?.takeIf { it.first == itemId }?.second?.toInt()
+                            if (asked != null) app.pendingSeek.value = null
+                            val w = asked ?: item.positionSec.toInt()
                             if (w > 0) tv.post { tv.scrollToWord(w) }
                         }
                     },
@@ -484,11 +496,15 @@ fun FileHighlightBar(itemId: String, editingId: String?, onClose: () -> Unit, sn
 /** What is inside a zip file. Tap a file to open it in the viewer; it is taken out of the zip first. */
 @Composable
 fun ZipList(zip: java.io.File, lessonId: String) {
-    val app = LocalApp.current
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val scheme = MaterialTheme.colorScheme
-    val entries = remember(zip) { runCatching { DocText.zipEntries(zip) } }
-    val list = entries.getOrNull()
+    // Read off the main thread: a big zip takes a while to list.
+    val entries by androidx.compose.runtime.produceState<Result<List<DocText.Entry>>?>(null, zip) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { DocText.zipEntries(zip) } }
+    }
+    val got = entries ?: return
+    val list = got.getOrNull()
     if (list == null) {
         Text("This zip file could not be read. It may be damaged.", Modifier.padding(24.dp), color = scheme.error)
         return
@@ -504,11 +520,13 @@ fun ZipList(zip: java.io.File, lessonId: String) {
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(scheme.surfaceContainer)
                     .clickable {
-                        runCatching {
-                            val dir = java.io.File(ctx.cacheDir, "open/zip").also { it.mkdirs() }
-                            val f = DocText.unzip(zip, e.path, dir)
-                            DocNav.requests.value = DocRequest(lessonId, android.net.Uri.fromFile(f).toString(), name.substringBeforeLast('.'), ext)
-                        }.onFailure { android.widget.Toast.makeText(ctx, "Could not take that file out of the zip.", android.widget.Toast.LENGTH_SHORT).show() }
+                        // Taken out of the zip off the main thread, then opened.
+                        scope.launch {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                runCatching { DocText.unzip(zip, e.path, java.io.File(ctx.cacheDir, "open/zip").also { it.mkdirs() }) }
+                            }.onSuccess { f -> DocNav.requests.value = DocRequest(lessonId, android.net.Uri.fromFile(f).toString(), name.substringBeforeLast('.'), ext) }
+                                .onFailure { android.widget.Toast.makeText(ctx, "Could not take that file out of the zip.", android.widget.Toast.LENGTH_SHORT).show() }
+                        }
                     }
                     .padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically,

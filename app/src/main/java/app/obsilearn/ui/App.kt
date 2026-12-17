@@ -14,6 +14,7 @@ import app.obsi.core.ui.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Headphones
 import app.obsi.core.update.*
 import app.obsi.core.link.*
 import app.obsi.core.share.*
@@ -72,6 +73,7 @@ sealed interface Screen {
     data object Review : Screen
     data object Highlights : Screen
     data object Stats : Screen
+    data object Listen : Screen
     data class Template(val id: String) : Screen
     data class Doc(val req: DocRequest) : Screen
     data class Setup(val sourceId: String) : Screen
@@ -275,8 +277,9 @@ fun AppRoot(app: ObsiLearnApp, incomingLink: String?, onLinkConsumed: () -> Unit
                             appPages = listOf(
                                 SettingsEntry("learn", "Courses and transcripts", "Sources, transcripts, offline", Icons.Rounded.School),
                                 SettingsEntry("vaultnotes", "Vault notes", "Course progress notes in your vault", Icons.Rounded.Description),
+                                SettingsEntry("listen", "Read aloud", "Voice, speed, offline audio", Icons.Rounded.Headphones),
                             ),
-                            onAppPage = { id -> stack.add(if (id == "learn") Screen.LearnSettings else Screen.VaultNotes) },
+                            onAppPage = { id -> stack.add(when (id) { "learn" -> Screen.LearnSettings; "listen" -> Screen.Listen; else -> Screen.VaultNotes }) },
                         )
                         is Screen.Template -> TemplateEditorScreen(screen.id, onBack = { pop() })
                         is Screen.Doc -> DocScreen(screen.req, onBack = { if (stack.last() == screen) pop() })
@@ -288,6 +291,7 @@ fun AppRoot(app: ObsiLearnApp, incomingLink: String?, onLinkConsumed: () -> Unit
                         Screen.Review -> ReviewScreen(onBack = { pop() })
                         Screen.Highlights -> HighlightsScreen(onBack = { pop() })
                         Screen.Stats -> StatsScreen(onBack = { pop() })
+                        Screen.Listen -> ListenSettingsScreen(onBack = { pop() })
                     }
                     }
                     }
@@ -311,6 +315,7 @@ private fun depth(s: Screen) = when (s) {
     Screen.Review -> 1
     Screen.Highlights -> 1
     Screen.Stats -> 1
+    Screen.Listen -> 2
     is Screen.Template -> 2
     is Screen.Doc -> 2
     is Screen.Setup -> 2

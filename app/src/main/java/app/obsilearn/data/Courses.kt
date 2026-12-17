@@ -66,6 +66,8 @@ data class Lesson(
     val duration: Int = 0,
     /** A podcast episode's short text from the feed, without HTML. */
     val summary: String = "",
+    /** A podcast episode's own id in its feed. Blank for course lessons. */
+    val guid: String = "",
 )
 
 @Serializable
@@ -93,6 +95,20 @@ data class Course(
 ) {
     val lessons: List<Lesson> get() = modules.flatMap { it.lessons }
     val size: Long get() = lessons.sumOf { it.size }
+
+    /**
+     * The lesson a module's loose files belong to: the module's first lesson, or the course's first for a
+     * module with none. Their highlights, place and offline copy are kept under it.
+     */
+    fun ownerOf(m: Module): String? = m.lessons.firstOrNull()?.id ?: lessons.firstOrNull()?.id
+
+    /** Every file of [lessonId], with the loose module files it owns: (address, title, type). */
+    fun filesOf(lessonId: String): List<Triple<String, String, String>> {
+        val l = lessons.firstOrNull { it.id == lessonId } ?: return emptyList()
+        return listOf(Triple(l.page, l.title, "html")).filter { it.first.isNotBlank() } +
+            l.resources.map { Triple(it.uri, it.title, it.ext) } +
+            modules.filter { ownerOf(it) == lessonId }.flatMap { m -> m.resources.map { Triple(it.uri, it.title, it.ext) } }
+    }
 }
 
 /** One file found in a source. [path] is the folders from the source root down, then the file name last. */
@@ -218,7 +234,24 @@ object Layout {
                     resources = loose,
                 )
             }
-        return Course(courseId, source.id, source.titles[courseId]?.takeIf { it.isNotBlank() } ?: title(name), modules, cover, now)
+        // A course of only unnumbered documents: each one becomes a reading lesson, so the course can be opened,
+        // read and ticked off like any other.
+        val usable = if (modules.isEmpty() || modules.any { it.lessons.isNotEmpty() }) modules else {
+            val byUri = files.associateBy { it.uri }
+            modules.map { m ->
+                m.copy(
+                    lessons = m.resources.map { r ->
+                        val e = byUri[r.uri]
+                        Lesson(
+                            id = id(source.id, (root + (e?.path ?: listOf(r.title))).joinToString("/")),
+                            title = r.title, kind = "doc", resources = listOf(r), file = e?.name ?: r.title,
+                        )
+                    }.sortedWith { a, b -> natural.compare(a.file, b.file) },
+                    resources = emptyList(),
+                )
+            }
+        }
+        return Course(courseId, source.id, source.titles[courseId]?.takeIf { it.isNotBlank() } ?: title(name), usable, cover, now)
     }
 
     /** Groups one folder's files into lessons. */

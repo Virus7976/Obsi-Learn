@@ -74,6 +74,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.obsilearn.data.Hit
+import app.obsilearn.data.contentKey
 import app.obsi.core.data.HighlightColors
 import app.obsilearn.data.HitKind
 import app.obsilearn.data.LibrarySearch
@@ -101,7 +102,9 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit) 
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     LaunchedEffect(Unit) { sheet.awaitOpen(); runCatching { focus.requestFocus() } }
 
-    val all by produceState(emptyList<Hit>(), query, videos, playlists) {
+    // Not keyed on the list itself: the place of what plays changes it every few seconds.
+    val videoKey = remember(videos) { videos.contentKey() }
+    val all by produceState(emptyList<Hit>(), query, videoKey, playlists) {
         delay(30)
         value = withContext(Dispatchers.Default) {
             val titled = videos.associateBy { it.meta.id }

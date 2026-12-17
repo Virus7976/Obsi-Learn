@@ -52,11 +52,13 @@ fun kindOf(ext: String): String = when (ext.lowercase()) {
     else -> "other"
 }
 
-/** Every file in every course, in course order. */
+/** Every file in every course, in course order. A module's loose files come after its lessons' files. */
 fun courseFiles(courses: List<Course>): List<CourseFile> = courses.flatMap { c ->
-    c.lessons.flatMap { l ->
-        (if (l.page.isNotBlank()) listOf(CourseFile(c, l.id, l.title, if (l.media.isBlank()) l.title else "Lesson page", l.page, "html")) else emptyList()) +
-            l.resources.map { r -> CourseFile(c, l.id, l.title, r.title, r.uri, r.ext) }
+    c.modules.flatMap { m ->
+        m.lessons.flatMap { l ->
+            (if (l.page.isNotBlank()) listOf(CourseFile(c, l.id, l.title, if (l.media.isBlank()) l.title else "Lesson page", l.page, "html")) else emptyList()) +
+                l.resources.map { r -> CourseFile(c, l.id, l.title, r.title, r.uri, r.ext) }
+        } + (c.ownerOf(m)?.let { owner -> m.resources.map { r -> CourseFile(c, owner, m.title, r.title, r.uri, r.ext) } } ?: emptyList())
     }
 }
 
@@ -68,7 +70,8 @@ fun LazyListScope.filesTab(
     files: List<CourseFile>,
     items: Map<String, SavedVideo>,
     fileId: (String, String) -> String,
-    offline: Set<String>,
+    /** Whether one file is kept on the phone: by the file, not by its lesson. */
+    offline: (CourseFile) -> Boolean,
     kind: String,
     onKind: (String) -> Unit,
     onOpen: (CourseFile) -> Unit,
@@ -104,7 +107,7 @@ fun LazyListScope.filesTab(
         item("files-now-h") {
             Text("Reading now", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp))
         }
-        items(now, key = { "files-now-" + it.first.lessonId + it.first.uri }) { (f, v) -> FileRow(f, v, f.lessonId in offline, onMore = { onMore(f) }) { onOpen(f) } }
+        items(now, key = { "files-now-" + it.first.lessonId + it.first.uri }) { (f, v) -> FileRow(f, v, offline(f), onMore = { onMore(f) }) { onOpen(f) } }
     }
     shown.groupBy { it.course.id }.forEach { (cid, group) ->
         item("files-h-$cid") {
@@ -113,7 +116,7 @@ fun LazyListScope.filesTab(
                 Text("${group.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        items(group, key = { "files-" + it.lessonId + it.uri }) { f -> FileRow(f, items[fileId(f.lessonId, f.uri)], f.lessonId in offline, onMore = { onMore(f) }) { onOpen(f) } }
+        items(group, key = { "files-" + it.lessonId + it.uri }) { f -> FileRow(f, items[fileId(f.lessonId, f.uri)], offline(f), onMore = { onMore(f) }) { onOpen(f) } }
     }
 }
 

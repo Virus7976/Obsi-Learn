@@ -4,6 +4,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import app.obsi.core.data.Highlights
+import app.obsi.core.data.TranscriptDoc
 import app.obsi.core.data.Transcripts
 import app.obsi.core.ui.HighlightSource
 import app.obsi.core.ui.HighlightsLibrary
@@ -28,5 +30,17 @@ fun HighlightsScreen(onBack: () -> Unit) {
         onRemove = { id, h -> app.library.edit(id) { v -> v.copy(highlights = v.highlights.filterNot { it.id == h.id }) } },
         onRestore = { id, h -> app.library.edit(id) { v -> v.copy(highlights = v.highlights + h) } },
         emptyHint = "Hold a word in a transcript to highlight it. Everything you highlight or note shows up here.",
+        canExport = true,
+        // The text laid out as the reader lays it out, so the highlight's words are found in it: the transcript
+        // for a lesson, the file's text for a file.
+        context = { src, h ->
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val v = items.firstOrNull { it.meta.id == src.id } ?: return@withContext null
+                val doc = if (v.meta.isFile) app.fileDoc(v.meta) else app.library.loadTranscript(src.id)?.let { tr ->
+                    TranscriptDoc.build(tr.cues, v.chapters, app.settings.state.value.lineLength, false)
+                }
+                doc?.let { Highlights.around(it, h) }
+            }
+        },
     )
 }

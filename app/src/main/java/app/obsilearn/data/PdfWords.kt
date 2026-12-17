@@ -39,6 +39,18 @@ class PdfWords(private val spots: Array<Spot?>) {
         return if (b < 0) null else a until b
     }
 
+    /**
+     * The page a word is on, for a link or a search hit that opens the pages. A word not found on any page
+     * takes the page of the nearest word before it, else after it. Null when no word was found at all.
+     */
+    fun pageOf(word: Int): Int? {
+        if (spots.isEmpty()) return null
+        val w = word.coerceIn(0, spots.lastIndex)
+        for (i in w downTo 0) spots[i]?.let { return it.page }
+        for (i in w + 1..spots.lastIndex) spots[i]?.let { return it.page }
+        return null
+    }
+
     /** The pages that words [w0]..[w1] are on. */
     fun pages(w0: Int, w1: Int): Set<Int> =
         (w0.coerceAtLeast(0)..w1.coerceAtMost(spots.lastIndex)).mapNotNull { spots[it]?.page }.toSet()
@@ -46,6 +58,10 @@ class PdfWords(private val spots: Array<Spot?>) {
     companion object {
         private val token = Regex("""\S+""")
         fun norm(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+
+        /** The page for a word when where the words are is not known: by how far in it is. */
+        fun pageByShare(word: Int, words: Int, pages: Int): Int =
+            if (words <= 0 || pages <= 0) 0 else (word.toLong() * pages / words).toInt().coerceIn(0, pages - 1)
 
         /** [words] are the text view's words, in order; [pages] each page's text, as the PDF gives it. */
         fun match(words: List<String>, pages: List<String>): PdfWords {

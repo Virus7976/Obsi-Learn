@@ -184,8 +184,9 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     val ps = app.player.state.collectAsState()
     val snackbar = remember { SnackbarHostState() }
 
-    var transcript by remember(videoId) { mutableStateOf(app.library.loadTranscript(videoId)) }
-    var status by remember(videoId) { mutableStateOf(if (transcript == null) Status.Loading else Status.Ready) }
+    // Read from the phone off the main thread: a long transcript takes a while to decode.
+    var transcript by remember(videoId) { mutableStateOf<TranscriptData?>(null) }
+    var status by remember(videoId) { mutableStateOf(Status.Loading) }
     var failure by remember(videoId) { mutableStateOf<String?>(null) }
     var retry by remember(videoId) { mutableIntStateOf(0) }
 
@@ -248,6 +249,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     LaunchedEffect(videoId, retry) {
         if (transcript != null) return@LaunchedEffect
         status = Status.Loading
+        withContext(Dispatchers.IO) { app.library.loadTranscript(videoId) }?.let { transcript = it; status = Status.Ready; return@LaunchedEffect }
         val found = withContext(Dispatchers.IO) {
             runCatching {
                 val (course, _, lesson) = app.courses.find(videoId) ?: return@runCatching null
@@ -261,7 +263,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
             transcript = data
             status = Status.Ready
         } else {
-            failure = found.exceptionOrNull()?.message?.let { "Could not read the subtitle file: $it" }
+            failure = found.exceptionOrNull()?.let { "Could not read the subtitle file. " + app.explain(it, app.courses.find(videoId)?.first?.sourceId.orEmpty()) }
                 ?: "A transcript lets you highlight what was said."
             status = Status.Failed
         }
@@ -269,7 +271,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     // A transcript made in the background shows up as soon as it is ready.
     val made by app.transcriber.done.collectAsState()
     LaunchedEffect(made) {
-        if (transcript == null && videoId in made) app.library.loadTranscript(videoId)?.let { transcript = it; status = Status.Ready }
+        if (transcript == null && videoId in made) withContext(Dispatchers.IO) { app.library.loadTranscript(videoId) }?.let { transcript = it; status = Status.Ready }
     }
 
     // Playback keeps its own place while it runs. This catches a seek made while paused.
@@ -711,14 +713,19 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
 
     // A highlight picked in search: show the place it came from.
     val pending by app.pendingSeek.collectAsState()
-    LaunchedEffect(pending, videoId, doc, tview) {
+    LaunchedEffect(pending, videoId, doc, tview, status) {
         val p = pending ?: return@LaunchedEffect
         if (p.first != videoId) return@LaunchedEffect
+        // Wait until it is known whether there is a transcript to scroll.
+        if (status == Status.Loading) return@LaunchedEffect
         val d = doc
         val tv = tview
         if (transcript != null && (d == null || tv == null)) return@LaunchedEffect
         settleText()
         d?.wordAtTime(p.second)?.takeIf { it >= 0 }?.let { tv?.scrollToWord(it) }
+        // The lesson was playing already, so loading it again did nothing: go to the place.
+        val st = app.player.state.value
+        if (st.videoId == videoId && !st.loading && kotlin.math.abs(st.positionSec - p.second) > 1.5) app.player.seekTo(p.second)
         app.pendingSeek.value = null
     }
     // Coming back to a video: the page opens where you are, not at the first line.

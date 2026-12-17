@@ -23,6 +23,13 @@ object NoteBuilder {
     /** Opens the lesson in ObsiLearn at that second. */
     fun timeLink(id: String, sec: Double) = "obsilearn://lesson/$id?t=${sec.toInt()}"
 
+    /** A highlight's link: a lesson at its second, or a file at its word, which the file opens at. */
+    fun placeLink(video: SavedVideo, at: Double) =
+        if (video.meta.isFile) "obsilearn://file/${video.meta.id}?t=${at.toInt()}" else timeLink(video.meta.id, at)
+
+    /** A highlight's place in words: "25:34" in a lesson, "40% in" in a file. */
+    fun place(video: SavedVideo, at: Double) = app.obsilearn.data.placeLabel(video.meta, at)
+
     /** The colour is a coloured circle right after the opening marks, then the text. */
     fun styled(h: app.obsi.core.data.Highlight, settings: AppSettings): String {
         val text = h.text.replace(Regex("\\s*\\n\\s*"), " ").trim()
@@ -36,19 +43,19 @@ object NoteBuilder {
         if (h.picture && h.pictures.isNotEmpty()) {
             val body = settings.highlightFormat
                 .replace("{text}", app.obsi.core.data.Highlights.picturesMarkdown(h.pictures))
-                .replace("{time}", Transcripts.formatTime(h.startSec))
-                .replace("{link}", timeLink(video.meta.id, h.startSec))
+                .replace("{time}", place(video, h.startSec))
+                .replace("{link}", placeLink(video, h.startSec))
             return (if (h.note.isBlank()) body else body + "\n\n" + h.note.trim()) + tagText(h)
         }
         // A note with no highlighted words, such as one written while a song plays.
         if (h.text.isBlank()) {
             val note = h.note.replace(Regex("\\s*\\n\\s*"), " ").trim()
-            return "- [" + Transcripts.formatTime(h.startSec) + "](" + timeLink(video.meta.id, h.startSec) + ")" + (if (note.isEmpty()) "" else " $note") + tagText(h)
+            return "- [" + place(video, h.startSec) + "](" + placeLink(video, h.startSec) + ")" + (if (note.isEmpty()) "" else " $note") + tagText(h)
         }
         val body = settings.highlightFormat
             .replace("{text}", styled(h, settings))
-            .replace("{time}", Transcripts.formatTime(h.startSec))
-            .replace("{link}", timeLink(video.meta.id, h.startSec))
+            .replace("{time}", place(video, h.startSec))
+            .replace("{link}", placeLink(video, h.startSec))
         val ctx = app.obsi.core.ai.HighlightContext.markdown(h, video.highlights, settings.contextInNote)
         // Your note and tags right under the quote, as always; the context after them, in its own callout,
         // so Clips and Obsidian search can tell your words from the AI's.

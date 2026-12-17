@@ -206,7 +206,12 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
     if (course == null) { androidx.compose.runtime.LaunchedEffect(Unit) { onBack() }; return }
     val byId = remember(videos) { videos.associateBy { it.meta.id } }
     val p = progressOf(course, byId)
-    val hasTranscript = remember(course, made) { course.lessons.filter { app.library.loadTranscript(it.id) != null || it.subs.isNotBlank() }.map { it.id }.toSet() }
+    // Only whether the file is there: decoding every transcript to check would stall the screen.
+    val hasTranscript by androidx.compose.runtime.produceState(emptySet<String>(), course, made) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            course.lessons.filter { it.subs.isNotBlank() || app.library.hasTranscript(it.id) }.mapTo(HashSet()) { it.id }
+        }
+    }
     var menu by remember { mutableStateOf(false) }
     var open by rememberSaveable(courseId) { mutableStateOf(setOf<String>()) }
     val ids = course.lessons.map { it.id }
@@ -225,7 +230,7 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
                     MenuRow("Make files searchable", Icons.Rounded.Search) { menu = false; say("Reading the course files…"); app.indexFiles(course.id) { say(it) } }
                     HorizontalDivider()
                     MenuRow(if (p.done == p.total) "Mark all not done" else "Mark all done", Icons.Rounded.CheckCircle) {
-                        menu = false; val all = p.done == p.total; ids.forEach { app.setDone(it, !all) }
+                        menu = false; val all = p.done == p.total; app.setDone(ids, !all)
                     }
                     MenuRow("Start a new round", Icons.Rounded.Replay) { menu = false; askRound = true }
                     if (app.courses.source(course.sourceId)?.kind !in setOf("hub", "links", "feed"))
@@ -308,7 +313,8 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
                             onOpen = { nav.openVideo(l.id) },
                         )
                     }
-                    if (m.resources.isNotEmpty()) item("r-" + m.id) { Files(app, m.lessons.firstOrNull()?.id ?: course.lessons.first().id, m.resources) }
+                    val owner = m.lessons.firstOrNull()?.id ?: course.lessons.firstOrNull()?.id
+                    if (m.resources.isNotEmpty() && owner != null) item("r-" + m.id) { Files(app, owner, m.resources) }
                 }
             }
         }
@@ -343,7 +349,7 @@ private fun ModuleHeader(app: ObsiLearnApp, m: Module, byId: Map<String, SavedVi
                 MenuRow("Save module as audio only", Icons.Rounded.Headphones) { menu = false; app.offline.saveAll(ids, true) }
                 MenuRow("Make transcripts", Icons.Rounded.Subtitles) { menu = false; app.transcriber.start(ids) }
                 MenuRow(if (done == ids.size) "Mark module not done" else "Mark module done", Icons.Rounded.CheckCircle) {
-                    menu = false; val all = done == ids.size; ids.forEach { app.setDone(it, !all) }
+                    menu = false; val all = done == ids.size; app.setDone(ids, !all)
                 }
             }
         }
@@ -384,8 +390,8 @@ private fun LessonRow(
             Text(l.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val bits = buildList {
                 when {
-                    l.kind == "doc" -> add("Reading")
                     done -> add("Done")
+                    l.kind == "doc" -> add("Reading")
                     pos >= 5 && dur > 0 -> add(Transcripts.formatTime((dur - pos).coerceAtLeast(0.0)) + " left")
                     pos >= 5 -> add("At " + Transcripts.formatTime(pos))
                     dur > 0 -> add(Transcripts.formatTime(dur.toDouble()))

@@ -62,7 +62,7 @@ class Library(private val context: Context) :
             val old = byId[m.id]
             if (old == null) { changed = true; next += SavedVideo(meta = m, addedAt = now) }
             else {
-                val meta = m.copy(durationSec = maxOf(m.durationSec, old.meta.durationSec), published = old.meta.published)
+                val meta = m.copy(durationSec = maxOf(m.durationSec, old.meta.durationSec), published = m.published.ifBlank { old.meta.published })
                 if (meta != old.meta) changed = true
                 next += old.copy(meta = meta)
             }
@@ -78,6 +78,16 @@ class Library(private val context: Context) :
         _state.update { list -> list.map { if (it.meta.id == id) block(it) else it } }
         persist(_state.value)
     }
+
+    /** Change many videos in place, with one write. */
+    fun editAll(ids: Set<String>, block: (SavedVideo) -> SavedVideo) {
+        if (ids.isEmpty()) return
+        _state.update { list -> list.map { if (it.meta.id in ids) block(it) else it } }
+        persist(_state.value)
+    }
+
+    /** True when a transcript is kept for [id]. Only looks at the file, so it costs nothing on the main thread. */
+    fun hasTranscript(id: String): Boolean = transcriptStamp(id) > 0L
 
     fun remove(id: String) = removeAll(setOf(id))
 

@@ -113,7 +113,7 @@ fun LazyListScope.podcastsTab(
                     Text("No podcasts yet", style = MaterialTheme.typography.titleMedium)
                     Text(
                         "Add a show by its name or its feed address. You can read along and highlight what was said. " +
-                            "When a show has its own transcript, it is used. When not, ObsiLearn makes one.",
+                            "When a show has its own transcript, it is used. When not, you can make one.",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Button(onClick = onAdd) { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Add a podcast") }

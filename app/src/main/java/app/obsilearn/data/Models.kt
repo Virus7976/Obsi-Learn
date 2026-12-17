@@ -80,8 +80,36 @@ data class SavedVideo(
         get() = if (meta.durationSec > 0 && positionSec >= meta.durationSec - 10) 0.0 else positionSec
 }
 
+/** Where a highlight is, for people: a time in a lesson, or how far in for a file ("40% in"). */
+fun placeLabel(meta: VideoMeta?, at: Double): String {
+    if (meta?.isFile == true) {
+        val pct = if (meta.words > 0) (at * 100 / meta.words).toInt().coerceIn(0, 100) else -1
+        return when { pct < 0 -> meta.ext.uppercase(); pct < 1 -> "Start of the " + meta.ext.uppercase(); else -> "$pct% in" }
+    }
+    return Transcripts.formatTime(at)
+}
 
+/** A lesson's date from the feed, as a note's property wants it: 2024-03-09. Blank when not known. */
+fun publishedDate(ms: Long): String =
+    if (ms <= 0) "" else java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneOffset.UTC).toLocalDate().toString()
 
+/** How far through an item is, 0..1: by time for a lesson, by words for a file. */
+fun SavedVideo.fraction(): Float = when {
+    meta.isFile -> if (meta.words > 0) (positionSec / meta.words).toFloat().coerceIn(0f, 1f) else 0f
+    meta.durationSec > 0 -> (positionSec / meta.durationSec).toFloat().coerceIn(0f, 1f)
+    else -> 0f
+}
 
+/**
+ * What search and review look at, without the place you are at. Playing moves the place every few seconds,
+ * and that alone must not run a search or the review count again.
+ */
+fun List<SavedVideo>.contentKey(): List<Any> = map { listOf(it.meta, System.identityHashCode(it.highlights), it.tags, it.doneAt > 0, it.playlistId, it.pinned) }
 
-
+/** How many times to halve a picture of [w] x [h] so its longer side is at most [maxSide]: 1, 2, 4, 8... */
+fun sampleSize(w: Int, h: Int, maxSide: Int): Int {
+    if (w <= 0 || h <= 0 || maxSide <= 0) return 1
+    var n = 1
+    while (maxOf(w, h) / (n * 2) >= maxSide) n *= 2
+    return n
+}

@@ -98,6 +98,8 @@ import app.obsi.core.ui.CountTime
 import app.obsilearn.ObsiLearnApp
 import app.obsilearn.data.DocHtml
 import app.obsilearn.data.DocText
+import app.obsilearn.data.PdfWords
+import app.obsilearn.data.sampleSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.debounce
@@ -142,7 +144,9 @@ fun DocScreen(req: DocRequest, onBack: () -> Unit) {
     val done = videos.firstOrNull { it.meta.id == req.lessonId }?.done == true
     val reading = lesson != null && lesson.media.isBlank()
 
-    val file by produceState<Result<File>?>(null, req.uri) {
+    var attempt by remember(req) { androidx.compose.runtime.mutableIntStateOf(0) }
+    val file by produceState<Result<File>?>(null, req.uri, attempt) {
+        value = null
         value = withContext(Dispatchers.IO) { runCatching { app.localFile(sourceId, req.uri) } }
     }
     // The text, built once off the main thread. Pictures in a lesson page are found next to it.
@@ -277,8 +281,8 @@ fun DocScreen(req: DocRequest, onBack: () -> Unit) {
                 f == null || (f.isSuccess && read == null) -> Loading(if (f == null) "Getting the file…" else "Reading the file…")
                 f.isFailure -> Problem(
                     "Could not get the file",
-                    app.explain(f.exceptionOrNull()),
-                    retry = null,
+                    app.explain(f.exceptionOrNull(), sourceId),
+                    retry = { attempt++ },
                 )
                 ext == "zip" -> ZipList(f.getOrThrow(), req.lessonId)
                 ext in DocHtml.images -> ZoomImage(f.getOrThrow())
@@ -398,7 +402,13 @@ private fun PdfPages(file: File, itemId: String, built: app.obsi.core.data.Artic
     val renderer = pdf.second
     // The renderer draws one page at a time.
     val lock = remember(renderer) { Mutex() }
-    val sizes = remember(renderer) { (0 until renderer.pageCount).map { i -> renderer.openPage(i).use { it.width to it.height } } }
+    // Every page's size, read off the main thread: a long PDF has hundreds of pages to open.
+    val sizesOrNull by produceState<List<Pair<Int, Int>>?>(null, renderer) {
+        value = withContext(Dispatchers.IO) {
+            lock.withLock { runCatching { (0 until renderer.pageCount).map { i -> renderer.openPage(i).use { it.width to it.height } } }.getOrDefault(emptyList()) }
+        }
+    }
+    val sizes = sizesOrNull ?: run { Loading("Reading the file…"); return }
     // About 48 MB of drawn pages: plenty to scroll back and forth without drawing again.
     val cache = remember(renderer) { object : android.util.LruCache<Int, Bitmap>(48 * 1024 * 1024) { override fun sizeOf(key: Int, value: Bitmap) = value.byteCount } }
     var scale by remember { mutableFloatStateOf(1f) }
@@ -410,21 +420,38 @@ private fun PdfPages(file: File, itemId: String, built: app.obsi.core.data.Artic
     val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
     // Where each word is on its page, so the pages can be highlighted. The text reader works on Android 15
     // and up, and on 12 to 14 with a recent system update. It is null on older phones.
-    val textDoc = remember(file) { PdfTextDoc.open(file) }
-    DisposableEffect(textDoc) { onDispose { textDoc?.close() } }
+    val textDoc by produceState<PdfTextDoc?>(null, file) {
+        val d = withContext(Dispatchers.IO) { runCatching { PdfTextDoc.open(file) }.getOrNull() }
+        value = d
+        awaitDispose { d?.close() }
+    }
     val words by produceState<app.obsilearn.data.PdfWords?>(null, textDoc, built) {
-        if (built == null || textDoc == null) return@produceState
-        value = withContext(Dispatchers.IO) { lock.withLock { runCatching { PdfMarks.words(textDoc, built) }.getOrNull() } }
+        val td = textDoc
+        if (built == null || td == null) return@produceState
+        value = withContext(Dispatchers.IO) { lock.withLock { runCatching { PdfMarks.words(td, built) }.getOrNull() } }
     }
     val start = remember(itemId) { app.docPlaces.of(itemId).page.coerceIn(0, (sizes.size - 1).coerceAtLeast(0)) }
     val state = rememberLazyListState(initialFirstVisibleItemIndex = start)
+    // A highlight's link, or a search hit, opens at its page. Its place is a word, so the word is found on the pages.
+    val pending by app.pendingSeek.collectAsState()
+    LaunchedEffect(pending, words) {
+        val p = pending ?: return@LaunchedEffect
+        if (p.first != itemId || sizes.isEmpty()) return@LaunchedEffect
+        // Where the words are takes a moment to work out. Wait a little for it, then go by how far in.
+        if (words == null && built != null && textDoc != null) kotlinx.coroutines.delay(3000)
+        val w = p.second.toInt()
+        val total = built?.doc?.words?.size ?: app.library.get(itemId)?.meta?.words ?: 0
+        val page = words?.pageOf(w) ?: PdfWords.pageByShare(w, total, sizes.size)
+        state.scrollToItem(page.coerceIn(0, sizes.size - 1))
+        app.pendingSeek.value = null
+    }
     val reads = remember(itemId) { ReadCounter(fromTop = start == 0) }
     LaunchedEffect(itemId) {
         // The last page counts as the end when you can see it, even with the page before it at the top.
         androidx.compose.runtime.snapshotFlow {
             val last = state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
             if (sizes.isEmpty()) 0.0 else if (last >= sizes.size - 1) 1.0 else state.firstVisibleItemIndex.toDouble() / sizes.size
-        }.collect { f -> if (reads.at(f)) app.library.edit(itemId) { it.copy(reads = it.reads + 1) } }
+        }.collect { f -> if (reads.at(f)) app.fileRead(itemId) }
     }
     LaunchedEffect(itemId) {
         androidx.compose.runtime.snapshotFlow { state.firstVisibleItemIndex }.drop(1).debounce(600).collect { p ->
@@ -489,8 +516,9 @@ private fun PdfPages(file: File, itemId: String, built: app.obsi.core.data.Artic
                 Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).aspectRatio(w.toFloat() / h).clip(RoundedCornerShape(4.dp)).background(if (dark) Color(0xFF1A1A1A) else Color.White)) {
                     bmp?.let { Image(it.asImageBitmap(), "Page ${i + 1}", Modifier.fillMaxSize(), colorFilter = filter) }
                     val map = words
-                    if (map != null && built != null && textDoc != null) PageMarks(
-                        textDoc, lock, i, w, h, map, built, itemId, highlights, editingId,
+                    val td = textDoc
+                    if (map != null && built != null && td != null) PageMarks(
+                        td, lock, i, w, h, map, built, itemId, highlights, editingId,
                         onEdit = { editingId = it },
                         onDoubleTap = { if (scale > 1.05f) { scale = 1f; offsetX = 0f } else scale = 2f },
                     )
@@ -513,7 +541,13 @@ private fun PdfPages(file: File, itemId: String, built: app.obsi.core.data.Artic
 /** A picture, with pinch and double tap to zoom. */
 @Composable
 private fun ZoomImage(file: File) {
-    val bmp = remember(file) { runCatching { android.graphics.BitmapFactory.decodeFile(file.path) }.getOrNull() }
+    // Read off the main thread, and no bigger than twice the screen: a camera photo is far bigger than that.
+    val screen = LocalContext.current.resources.displayMetrics.let { maxOf(it.widthPixels, it.heightPixels) }
+    val loaded by produceState<Result<Bitmap?>?>(null, file) {
+        value = withContext(Dispatchers.IO) { runCatching { decodeScaled(file, screen * 2) } }
+    }
+    val r = loaded ?: run { Loading("Getting the picture…"); return }
+    val bmp = r.getOrNull()
     if (bmp == null) { Problem("This picture could not be shown", "It may be damaged, or a type this phone cannot draw.", retry = null); return }
     var scale by remember { mutableFloatStateOf(1f) }
     var off by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
@@ -532,6 +566,14 @@ private fun ZoomImage(file: File) {
     }
 }
 
+
+/** A picture, shrunk by whole halves until its longer side is at most [maxSide], so it fits in memory. */
+private fun decodeScaled(file: File, maxSide: Int): Bitmap? {
+    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    android.graphics.BitmapFactory.decodeFile(file.path, bounds)
+    val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, maxSide) }
+    return android.graphics.BitmapFactory.decodeFile(file.path, opts)
+}
 
 /**
  * A file as it really looks, in a web view: a lesson page with its pictures, or a document laid out.

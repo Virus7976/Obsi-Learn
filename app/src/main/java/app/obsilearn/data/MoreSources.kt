@@ -51,7 +51,8 @@ object Feed {
         val parsed = parse(xml)
         val lessons = parsed.items.reversed().map { it ->
             Lesson(
-                id = Layout.id(s.id, it.url), title = it.title.ifBlank { Uri.parse(it.url).lastPathSegment.orEmpty() },
+                // The feed's own id for the episode stays the same when its audio address changes (a new ad, a new host).
+                id = Layout.id(s.id, it.guid.ifBlank { it.url }), guid = it.guid, title = it.title.ifBlank { Uri.parse(it.url).lastPathSegment.orEmpty() },
                 media = it.url, kind = if (it.type.startsWith("video")) "video" else "audio", size = it.size, file = it.url.substringAfterLast('/'),
                 subs = it.transcript, published = it.published, duration = it.duration, summary = it.summary,
             )
@@ -64,6 +65,8 @@ object Feed {
         val published: Long = 0L, val duration: Int = 0, val summary: String = "",
         /** The show's own transcript of the episode (Podcasting 2.0), when it is a file the reader can use. */
         val transcript: String = "",
+        /** The feed's own id for the episode (<guid>, or <id> in Atom). Blank when it has none. */
+        val guid: String = "",
     )
     data class Parsed(val title: String, val image: String, val items: List<Item>)
 
@@ -98,6 +101,22 @@ object Feed {
         return 0L
     }
 
+    /**
+     * Episodes found before keep their id, so their done mark, place and highlights stay: matched by the feed's
+     * own id first, then by the audio address (episodes saved before ids came from the feed). Each old id is used once.
+     */
+    fun keepIds(old: List<Lesson>, fresh: List<Lesson>): List<Lesson> {
+        if (old.isEmpty()) return fresh
+        val byGuid = old.filter { it.guid.isNotBlank() }.associateBy { it.guid }
+        val byUrl = old.associateBy { it.media }
+        val byId = old.associateBy { it.id }
+        val used = HashSet<String>()
+        return fresh.map { f ->
+            val match = (if (f.guid.isNotBlank()) byGuid[f.guid] else null) ?: byId[f.id] ?: byUrl[f.media]
+            if (match != null && used.add(match.id)) f.copy(id = match.id) else { used += f.id; f }
+        }.distinctBy { it.id }
+    }
+
     /** "1:02:03", "45:10" or "2710" as seconds. */
     fun duration(text: String): Int {
         val p = text.trim().split(':').mapNotNull { it.trim().toDoubleOrNull() }
@@ -122,6 +141,7 @@ object Feed {
                 duration = duration(tag(b, "itunes:duration")),
                 summary = plain(tag(b, "itunes:summary").ifBlank { tag(b, "description") }.ifBlank { tag(b, "summary") }).take(600),
                 transcript = transcript(b),
+                guid = tag(b, "guid").ifBlank { tag(b, "id") },
             )
         }.toList()
         val head = xml.substringBefore("<item").substringBefore("<entry")

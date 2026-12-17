@@ -129,6 +129,12 @@ fun SongNotes(video: SavedVideo, failure: String?, now: () -> Double, onSeek: (D
                 if (p < 0f) "Waiting to make the transcript…" else "Making the transcript: ${(p * 100).toInt()}%",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
             )
+            // Why the last try to make one failed, under the button.
+            val failedNow by app.transcriber.failed.collectAsState()
+            val why = failedNow[video.meta.id]
+            if (p == null && why != null) Text(
+                "The last try did not work. $why", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+            )
             if (failure?.startsWith("Could not read") == true) TextButton(onClick = onRetry) { Text("Read the subtitle file again") }
             if (!failure.isNullOrBlank()) Text(
                 failure, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -155,6 +155,13 @@ class PlayerHost(
     /** Called with the video id and second to keep, while playing and whenever playback stops or moves on. */
     var onPosition: ((String, Double) -> Unit)? = null
 
+    /** Called once per lesson with its length in seconds, as soon as the player knows it. */
+    var onDuration: ((String, Double) -> Unit)? = null
+    private var durationFor: String? = null
+
+    /** Turns what went wrong while finding a lesson's source into words. Set by the app. */
+    var explain: ((Throwable) -> String)? = null
+
     /** Called once when a video gets within the last 5 percent, so a playlist can drop it. */
     var onWatched: ((String) -> Unit)? = null
     private var watchedId: String? = null
@@ -229,7 +236,7 @@ class PlayerHost(
 
         override fun onPlayerError(error: PlaybackException) {
             // This source died. Move to the next one and carry on from the same second.
-            next(exo.currentPosition / 1000.0, error.errorCodeName)
+            next(exo.currentPosition / 1000.0, error.errorCodeName, error)
         }
     }
 
@@ -251,6 +258,7 @@ class PlayerHost(
                     if (kotlin.math.abs(s.positionSec - pos) < 0.04 && (dur == null || dur == s.durationSec)) s
                     else s.copy(positionSec = pos, durationSec = dur ?: s.durationSec)
                 }
+                if (dur != null && dur > 0 && vid != null && durationFor != vid) { durationFor = vid; onDuration?.invoke(vid, dur) }
                 val now = android.os.SystemClock.uptimeMillis()
                 if (exo.isPlaying && now - lastSave >= SAVE_EVERY_MS) { lastSave = now; savePosition() }
                 if (exo.isPlaying && dur != null && dur - pos <= AHEAD_SEC) loadAhead()
@@ -325,13 +333,15 @@ class PlayerHost(
         val q = finder.candidates(id).produceIn(scope)
         queue = q
         job = scope.launch {
-            val first = q.receiveCatching().getOrNull()
-            if (first == null) fail("This lesson could not be found. Check that its source is there, then try again.")
+            val r = q.receiveCatching()
+            val first = r.getOrNull()
+            // The real reason first, like "Sign in with Google again" or being away from the server.
+            if (first == null) fail(r.exceptionOrNull()?.let { said(it) } ?: "This lesson could not be found. Check that its source is there, then try again.")
             else start(first, startSec, autoplay)
         }
     }
 
-    private fun next(resumeSec: Double, why: String) {
+    private fun next(resumeSec: Double, why: String, cause: Throwable? = null) {
         val id = _state.value.videoId ?: return
         val q = queue ?: finder.candidates(id).produceIn(scope).also { queue = it }
         // A paused video stays paused when its source changes.
@@ -339,8 +349,9 @@ class PlayerHost(
         _state.update { it.copy(loading = true, buffering = false) }
         job?.cancel()
         job = scope.launch {
-            val n = q.receiveCatching().getOrNull()
-            if (n == null) fail("It would not play ($why). Check that its source is there, then try again.")
+            val r = q.receiveCatching()
+            val n = r.getOrNull()
+            if (n == null) fail(r.exceptionOrNull()?.let { said(it) } ?: explain?.invoke(PlaybackFailed(why, cause)) ?: "It would not play ($why). Check that its source is there, then try again.")
             else start(n, resumeSec, play)
         }
     }
@@ -417,6 +428,11 @@ class PlayerHost(
         val nextId = cur?.let { upNext?.invoke(it)?.id }
         if (ahead?.next?.id != nextId || (ahead == null && aheadKey != null)) dropAhead()
     }
+
+    private fun said(e: Throwable): String = explain?.invoke(e) ?: e.message ?: "It would not play. Try again."
+
+    /** Every source of a lesson failed while playing. [why] is the player's own code name. */
+    class PlaybackFailed(val why: String, cause: Throwable? = null) : Exception("It would not play ($why). Check that its source is there, then try again.", cause)
 
     private fun fail(message: String) {
         _state.update { it.copy(loading = false, buffering = false, playing = false, error = message) }
@@ -503,7 +519,8 @@ class PlayerHost(
     }
 
     private companion object {
-        const val SAVE_EVERY_MS = 5_000L
+        /** While playing, the place is written this often. Pause, stop and leaving the app write it too. */
+        const val SAVE_EVERY_MS = 45_000L
         /** How long before the end the next lesson is looked up. */
         const val AHEAD_SEC = 45.0
     }

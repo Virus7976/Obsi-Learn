@@ -6,6 +6,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -93,8 +94,51 @@ object SourceErrors {
         return if ((ssl && plain) || silent) "http://" + uri.substring("https://".length) else null
     }
 
-    fun say(e: Throwable): String {
+    /** The phone's network now: any network at all, and one at home (Wi-Fi or a cable), where a home server is. */
+    class Net(val online: Boolean, val local: Boolean)
+
+    /** Asks the phone about its network. Set by the app; null in tests, and then nothing is assumed. */
+    @Volatile var network: (() -> Net)? = null
+
+    const val AWAY = "You're away from the server. Save lessons for offline first."
+    const val NO_INTERNET = "No internet. Save lessons for offline first."
+
+    private val privateHost = Regex("""^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.|169\.254\.)|\.local$|\.lan$|\.home$|^[^.]+$""")
+
+    /** A server in the home: a share, or a NAS or PC hub at a home address. Only reached on its own Wi-Fi. */
+    fun isLan(s: Source?): Boolean {
+        s ?: return false
+        if (s.kind == "smb") return true
+        if (s.kind != "webdav" && s.kind != "hub") return false
+        val u = s.uri.trim().let { if (it.contains("://")) it else "http://$it" }
+        val host = runCatching { java.net.URI(u.replace(" ", "%20")).host }.getOrNull()?.lowercase() ?: return false
+        return privateHost.containsMatchIn(host)
+    }
+
+    /** A source that lives on the phone needs no network. */
+    private fun onPhone(s: Source?) = s != null && (s.kind == "folder" || s.uri.startsWith("content:") || s.uri.startsWith("file:"))
+
+    /** True when the failure is about reaching a server, not about the file itself. */
+    fun unreachable(e: Throwable): Boolean = generateSequence(e) { it.cause }.any {
+        it is java.net.UnknownHostException || it is java.net.ConnectException || it is java.net.SocketTimeoutException ||
+            it is java.net.NoRouteToHostException || it is java.net.SocketException || it is java.io.InterruptedIOException
+    }
+
+    /**
+     * The words when the real problem is the network: no network at all, or a home server while the phone
+     * is away from home (on mobile data). Null when the network is not the problem.
+     */
+    fun awayWords(e: Throwable, net: Net, source: Source?): String? {
+        if (onPhone(source)) return null
+        if (!net.online) return if (source == null || isLan(source)) AWAY else NO_INTERNET
+        if (isLan(source) && !net.local && unreachable(e)) return AWAY
+        return null
+    }
+
+    /** What went wrong, in words a person can act on. [source] is where it was read from, when known. */
+    fun say(e: Throwable, source: Source? = null): String {
         if (e is SourceException) return e.message ?: "Could not read it."
+        network?.let { n -> runCatching { n() }.getOrNull()?.let { awayWords(e, it, source)?.let { w -> return w } } }
         val chain = generateSequence(e) { it.cause }.toList()
         // Google sign-in: say what happened, not a status number.
         chain.firstNotNullOfOrNull { it as? com.google.android.gms.common.api.ApiException }?.let { return drive(it.statusCode) }
@@ -112,6 +156,15 @@ object SourceErrors {
                 "That file or folder is not there any more. It may have been moved or renamed. Scan the source again in Sources."
             else -> e.message ?: "Could not read it."
         }
+    }
+
+    /** What a refresh says when some sources could not be read: each by name, with why. Null when all were read. */
+    fun refreshFailed(failed: List<Pair<String, String>>): String? = when {
+        failed.isEmpty() -> null
+        failed.size == 1 -> "Could not read ${failed[0].first}. ${failed[0].second}"
+        // The same reason for all, like no network: say it once.
+        failed.map { it.second }.distinct().size == 1 -> "Could not read ${failed.joinToString(", ") { it.first }}. ${failed[0].second}"
+        else -> "Could not read " + failed.joinToString(" ") { (name, why) -> "$name: ${why.trimEnd('.')}." }
     }
 
     /** A web server's answer code, in words: the same words as every Obsi app. */
@@ -222,8 +275,10 @@ class CourseStore(private val context: Context) : JsonFileStore<CourseData>(File
      * Many feeds list only their newest episodes, and a bad connection can return a page with none.
      * Episodes that are no longer in the feed stay, so their place and done mark stay too.
      */
-    private fun keepOldEpisodes(fresh: Course): Course {
-        val old = course(fresh.id) ?: return fresh
+    private fun keepOldEpisodes(found: Course): Course {
+        val old = course(found.id) ?: return found
+        // Episodes known before keep their ids, so nothing you did with them is lost and none shows twice.
+        val fresh = found.copy(modules = found.modules.map { m -> m.copy(lessons = Feed.keepIds(old.lessons, m.lessons)) })
         val now = fresh.lessons
         if (now.isEmpty() && old.lessons.isNotEmpty()) throw SourceException("The feed came back empty. Try again later.")
         val ids = now.mapTo(HashSet()) { it.id }
@@ -245,7 +300,12 @@ class CourseStore(private val context: Context) : JsonFileStore<CourseData>(File
     /** Whether the source has folders under its courses, so module choices mean something. */
     fun depth(sourceId: String): Int = lastEntries[sourceId]?.filter { Layout.isMedia(it) }?.maxOfOrNull { it.folders.size } ?: 0
 
-    suspend fun scanAll() { _state.value.sources.forEach { runCatching { scan(it.id) } } }
+    /** Reads every source again, all at once. Returns the sources that failed, each with what went wrong. */
+    suspend fun scanAll(): List<Pair<Source, Throwable>> = kotlinx.coroutines.coroutineScope {
+        _state.value.sources.map { s ->
+            async { runCatching { scan(s.id) }.exceptionOrNull()?.let { s to it } }
+        }.mapNotNull { it.await() }
+    }
 
     // ---------- listing ----------
 
@@ -284,8 +344,15 @@ class CourseStore(private val context: Context) : JsonFileStore<CourseData>(File
     }
 
     private fun linksCourse(s: Source): Course {
-        val lessons = s.uri.lines().map { it.trim() }.filter { it.startsWith("http", true) || it.startsWith("content:") }.map { link ->
-            val name = Uri.parse(link).lastPathSegment.orEmpty().ifBlank { link }
+        val lessons = s.uri.lines().map { it.trim() }.filter { it.startsWith("http", true) || it.startsWith("content:") || it.startsWith("file:") }.map { link ->
+            // A file from the phone has its real name in its file app; its address often has only a number.
+            val shown = if (link.startsWith("content:")) runCatching {
+                context.contentResolver.query(Uri.parse(link), arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+            }.getOrNull() else null
+            val raw = Uri.parse(link).lastPathSegment.orEmpty()
+            // A copy kept in the app is named "<8 letters>-<real name>".
+            val name = shown?.takeIf { it.isNotBlank() } ?: (if (link.startsWith("file:")) raw.substringAfter('-') else raw).ifBlank { link }
             val ext = name.substringAfterLast('.', "").lowercase()
             Lesson(
                 id = Layout.id(s.id, link), title = Layout.title(name.substringBeforeLast('.')), media = link,

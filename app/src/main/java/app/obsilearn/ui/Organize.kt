@@ -230,13 +230,18 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Vid
             val isSaved = videoId in saved
             val busy = progress[videoId]
             val inQueue = videoId in queue
-            // A file is read, not played: open it, or go to its lesson.
-            if (v.meta.isFile) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // A file or a reading lesson is read, not played: open it, mark it done, or go to its lesson.
+            val readOnly = v.meta.isFile || app.courses.find(videoId)?.third?.media?.isBlank() == true
+            if (readOnly) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 val nav = LocalNav.current
                 ActionTile(Icons.Rounded.PlayArrow, "Open", false, Modifier.weight(1f)) {
-                    onDismiss(); openFile(ctx, app, v.meta.parent, v.meta.file, v.meta.title, v.meta.ext)
+                    onDismiss()
+                    if (v.meta.isFile) openFile(ctx, app, v.meta.parent, v.meta.file, v.meta.title, v.meta.ext) else nav.openVideo(videoId)
                 }
-                if (v.meta.parent.isNotBlank()) ActionTile(Icons.Rounded.School, "Lesson", false, Modifier.weight(1f)) {
+                ActionTile(Icons.Rounded.CheckCircle, if (v.done) "Done" else "Mark done", v.done, Modifier.weight(1f)) {
+                    app.setDone(videoId, !v.done)
+                }
+                if (v.meta.isFile && v.meta.parent.isNotBlank()) ActionTile(Icons.Rounded.School, "Lesson", false, Modifier.weight(1f)) {
                     onDismiss(); nav.openVideo(v.meta.parent)
                 }
             } else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

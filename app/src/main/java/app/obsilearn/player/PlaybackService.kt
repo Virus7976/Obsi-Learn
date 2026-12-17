@@ -120,7 +120,8 @@ class PlaybackService : MediaSessionService() {
                     controller: MediaSession.ControllerInfo,
                 ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
                     val f = com.google.common.util.concurrent.SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
-                    val last = app.library.videos.value.filter { it.playedAt > 0 && !it.done }.maxByOrNull { it.playedAt }
+                    // Only something that plays: not a file you read, nor a reading lesson.
+                    val last = app.library.videos.value.filter { it.playedAt > 0 && !it.done && !it.meta.isFile && app.playable(it.meta.id) }.maxByOrNull { it.playedAt }
                     if (last == null) { f.setException(UnsupportedOperationException("Nothing to go on with.")); return f }
                     app.player.load(last.meta.id, last.meta.title, last.meta.author, last.resumeSec, force = true)
                     scope.launch {

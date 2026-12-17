@@ -113,6 +113,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.obsi.core.data.Playlist
 import app.obsilearn.data.SavedVideo
+import app.obsilearn.data.SourceErrors
+import app.obsilearn.data.fraction
+import app.obsilearn.data.contentKey
 import app.obsilearn.data.VideoMeta
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -159,7 +162,8 @@ fun HomeScreen(
     val queue by app.queue.ids.collectAsState()
     val reviewCards by app.reviews.cards.collectAsState()
     val othersDue = rememberOthersDue()
-    val dueCount = remember(videos, reviewCards) { app.reviews.due(videos).size } + othersDue
+    val videoKey = remember(videos) { videos.contentKey() }
+    val dueCount = remember(videoKey, reviewCards) { app.reviews.due(videos).size } + othersDue
 
     LaunchedEffect(incoming) { if (incoming != null) onConsumed() }
 
@@ -183,6 +187,7 @@ fun HomeScreen(
     var fileKind by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("all") }
     val courseState by app.courses.state.collectAsState()
     val savedOffline by app.offline.saved.collectAsState()
+    val offlineFiles by app.offline.files.collectAsState()
     val allFiles = remember(courseState) { courseFiles(app.courses.courses) }
     OnChanged(tab) { query = ""; page = null }
     androidx.activity.compose.BackHandler(enabled = query.isNotEmpty() || page != null || openPlaylist != null || (showPodcasts && openShow != null)) {
@@ -218,7 +223,14 @@ fun HomeScreen(
                 settings.vaultFolders.keys.forEach { app.vaults.refresh(it, force = true) }
                 app.updates.check()
                 app.pullProgressNotes()
-                scope.launch { app.courses.scanAll(); refreshing = false }
+                scope.launch {
+                    val failed = app.courses.scanAll()
+                    refreshing = false
+                    SourceErrors.refreshFailed(failed.map { (s, e) -> s.name to SourceErrors.say(e, s) })?.let {
+                        snackbar.currentSnackbarData?.dismiss()
+                        snackbar.showSnackbar(it, withDismissAction = true, duration = androidx.compose.material3.SnackbarDuration.Long)
+                    }
+                }
             },
             state = pullState,
             indicator = { PixelIndicator(pullState, refreshing, settings.pixelChar) },
@@ -330,7 +342,7 @@ fun HomeScreen(
 
             if (showFiles) filesTab(
                 files = if (query.isBlank()) allFiles else allFiles.filter { it.title.contains(query, true) || it.lessonTitle.contains(query, true) || it.course.title.contains(query, true) },
-                items = videos.associateBy { it.meta.id }, fileId = app::fileId, offline = savedOffline.keys,
+                items = videos.associateBy { it.meta.id }, fileId = app::fileId, offline = { f -> app.offline.fileSaved(f.lessonId, f.uri, offlineFiles) },
                 kind = fileKind, onKind = { fileKind = it },
                 onOpen = { f -> openFile(ctx, app, f.lessonId, f.uri, f.title, f.ext) },
                 // Hold a file for the same sheet as a lesson: done, tags, playlists, context, its note.
@@ -697,7 +709,8 @@ private fun ContinueRow(v: SavedVideo, onMore: (String) -> Unit, onDone: (String
     val source = remember { MutableInteractionSource() }
     val scheme = MaterialTheme.colorScheme
     val total = v.meta.durationSec.toDouble()
-    val frac = if (total > 0) (v.positionSec / total).toFloat().coerceIn(0f, 1f) else 0f
+    // A file's place is a word, so its bar is by words.
+    val frac = v.fraction()
     val minutes = kotlin.math.ceil((total - v.positionSec).coerceAtLeast(0.0) / 60).toInt()
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).springPress(source, 0.98f)

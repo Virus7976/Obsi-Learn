@@ -117,7 +117,8 @@ class Transcriber(
     private val http = store.http.newBuilder().readTimeout(10, TimeUnit.MINUTES).writeTimeout(10, TimeUnit.MINUTES).callTimeout(0, TimeUnit.SECONDS).build()
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    fun hasTranscript(id: String) = library.loadTranscript(id) != null
+    /** Only whether the file is there, so it is quick enough for the main thread. */
+    fun hasTranscript(id: String) = library.hasTranscript(id)
 
     /** "phone" or "cloud" for one lesson's next transcript, picked in its menu. It wins over the setting once. */
     private val engineFor = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -138,7 +139,8 @@ class Transcriber(
         }
         if (todo.isEmpty()) { toast("Those lessons have transcripts already."); return }
         todo.forEach { id -> engine?.let { engineFor[id] = it } ?: engineFor.remove(id) }
-        queue(todo, if (todo.size == 1) "Making a transcript" else "Making transcripts", "Transcripts are ready.", "Some transcripts could not be made: ") { transcribe(it) }
+        // Not a redo: a lesson's own subtitle file, or the show's transcript, is used first. It is quick and free.
+        queue(todo, if (todo.size == 1) "Making a transcript" else "Making transcripts", "Transcripts are ready.", "Some transcripts could not be made: ") { transcribe(it, useSubs = !redo) }
     }
 
     /**
@@ -208,8 +210,13 @@ class Transcriber(
         app.obsi.core.WorkNotice.progress(context, JOB, jobTitle, step, finished * 100 + (p.coerceAtLeast(0f) * 100).toInt(), batchTotal.coerceAtLeast(1) * 100)
     }
 
-    private suspend fun transcribe(id: String): TranscriptData {
+    private suspend fun transcribe(id: String, useSubs: Boolean = false): TranscriptData {
         val (course, _, lesson) = store.find(id) ?: error("That lesson is gone.")
+        if (useSubs && lesson.subs.isNotBlank()) {
+            report(id, 0f)
+            kotlinx.coroutines.withContext(Dispatchers.IO) { runCatching { Transcripts.parseAny(store.readText(course.sourceId, lesson.subs)) }.getOrNull() }
+                ?.takeIf { it.cues.isNotEmpty() }?.let { return it }
+        }
         // A podcast can put in different ads each time it is downloaded, so a transcript of one download
         // drifts against another. Save it first: the transcript and the player then use the same copy.
         if (store.source(course.sourceId)?.kind in setOf("feed", "links") && offline.localStreams(id) == null) {

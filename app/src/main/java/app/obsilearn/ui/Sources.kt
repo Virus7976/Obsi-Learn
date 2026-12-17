@@ -101,7 +101,11 @@ fun AddSourceSheet(onDismiss: () -> Unit) {
     var kind by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    fun say(t: String) = android.widget.Toast.makeText(ctx, t, android.widget.Toast.LENGTH_LONG).show()
+    // The app's own context: a slow scan can end after the sheet is closed.
+    fun say(t: String) = android.widget.Toast.makeText(app, t, android.widget.Toast.LENGTH_LONG).show()
+    // Closed while a scan runs: the scan goes on, and how it went is said in a toast.
+    val shown = remember { booleanArrayOf(true) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { shown[0] = false } }
 
     /** Saves the source, reads it, and closes when courses were found. */
     fun add(given: Source) {
@@ -112,7 +116,8 @@ fun AddSourceSheet(onDismiss: () -> Unit) {
         var s0 = s
         if (s.kind != given.kind) say(if (s.kind == "smb") "That is a shared-folder (SMB) address, so ObsiLearn uses it as one." else "That is a web address, so ObsiLearn uses WebDAV.")
         app.courses.addSource(s)
-        scope.launch {
+        // In the app's scope, not the sheet's: closing the sheet must not stop the scan halfway.
+        app.appScope.launch(Dispatchers.Main) {
             var r = runCatching { app.courses.scan(s.id) }
             // Many home servers speak plain http. An https address to one of them fails at once, so try http.
             val plain = SourceErrors.plainHttpFor(s.uri, r.exceptionOrNull())
@@ -135,14 +140,21 @@ fun AddSourceSheet(onDismiss: () -> Unit) {
             busy = false
             val s = s0
             r.onSuccess { n ->
-                if (n == 0) { error = "No lessons found there. Check that it has video, audio or document files, and that you picked the course folder."; app.courses.removeSource(s.id) }
-                else {
+                if (n == 0) {
+                    val why = "No lessons found there. Check that it has video, audio or document files, and that you picked the course folder."
+                    if (shown[0]) error = why else say(why)
+                    app.courses.removeSource(s.id)
+                } else {
                     say(if (n == 1) "Added 1 course." else "Added $n courses.")
-                    onDismiss()
+                    if (shown[0]) onDismiss()
                     // Folders can be read many ways: ask how you want this one shown.
                     if (s.kind !in setOf("hub", "links", "feed")) SetupNav.open(s.id)
                 }
-            }.onFailure { e -> error = SourceErrors.say(e); app.courses.removeSource(s.id) }
+            }.onFailure { e ->
+                val why = SourceErrors.say(e, s)
+                if (shown[0]) error = why else say("Could not add ${s.name}. $why")
+                app.courses.removeSource(s.id)
+            }
         }
     }
     fun newId(k: String) = k + "-" + System.currentTimeMillis().toString(36)
@@ -377,7 +389,7 @@ fun SourcesScreen(onBack: () -> Unit) {
         AlertDialog(
             onDismissRequest = { removing = null },
             title = { Text("Remove ${s.name}?") },
-            text = { Text("Its courses leave ObsiLearn. Your files stay where they are. Your highlights stay in the app and in your vault.") },
+            text = { Text("Its courses leave ObsiLearn, and their progress notes go to the vault's trash, where you can get them back. Your files stay where they are. Your highlights stay in the app and in your vault.") },
             confirmButton = { TextButton(onClick = { app.courses.removeSource(s.id); removing = null }) { Text("Remove") } },
             dismissButton = { TextButton(onClick = { removing = null }) { Text("Keep") } },
         )
