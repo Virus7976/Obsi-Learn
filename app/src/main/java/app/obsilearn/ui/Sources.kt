@@ -219,8 +219,18 @@ fun AddSourceSheet(onDismiss: () -> Unit) {
     }
 }
 
-private fun nameOf(address: String): String =
-    Uri.decode(address.trim().trimEnd('/').substringAfterLast('/')).ifBlank { address.trim() }
+/**
+ * A name for a source from its address: the last folder in it. An address with no folder, like a NAS's
+ * own address, takes the server's name; a bare number address (192.168.1.5:5005) gives "Shared folder".
+ */
+internal fun nameOf(address: String): String {
+    val a = address.trim().trimEnd('/')
+    val rest = a.substringAfter("://", a)
+    val host = rest.substringBefore('/').substringAfter('@').substringBefore(':')
+    val last = if ('/' in rest) rest.substringAfterLast('/') else ""
+    if (last.isNotBlank()) return runCatching { java.net.URLDecoder.decode(last.replace("+", "%2B"), "UTF-8") }.getOrDefault(last)
+    return if (host.isBlank() || host.all { it.isDigit() || it == '.' }) "Shared folder" else host
+}
 
 @Composable
 private fun LoginForm(

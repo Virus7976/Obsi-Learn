@@ -1,8 +1,8 @@
 package app.obsilearn.ui
 
-import app.obsilearn.data.ReadCounter
-import app.obsilearn.data.readTimes
-import app.obsilearn.data.readWhen
+import app.obsi.core.data.ReadCounter
+import app.obsi.core.data.readTimes
+import app.obsi.core.data.readWhen
 import app.obsi.core.ui.ColourGuideMenuItem
 import app.obsi.core.ui.ContextMenuItem
 import app.obsi.core.ui.pdfDarkMatrix
@@ -414,7 +414,7 @@ private fun PdfPages(file: File, itemId: String, built: app.obsi.core.data.Artic
     }
     val start = remember(itemId) { app.docPlaces.of(itemId).page.coerceIn(0, (sizes.size - 1).coerceAtLeast(0)) }
     val state = rememberLazyListState(initialFirstVisibleItemIndex = start)
-    val reads = remember(itemId) { ReadCounter(if (sizes.isEmpty()) 1.0 else start.toDouble() / sizes.size) }
+    val reads = remember(itemId) { ReadCounter(fromTop = start == 0) }
     LaunchedEffect(itemId) {
         // The last page counts as the end when you can see it, even with the page before it at the top.
         androidx.compose.runtime.snapshotFlow {

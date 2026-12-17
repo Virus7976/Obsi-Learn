@@ -1,8 +1,8 @@
 package app.obsilearn.ui
 
-import app.obsilearn.data.ReadCounter
-import app.obsilearn.data.readTimes
-import app.obsilearn.data.readWhen
+import app.obsi.core.data.ReadCounter
+import app.obsi.core.data.readTimes
+import app.obsi.core.data.readWhen
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement

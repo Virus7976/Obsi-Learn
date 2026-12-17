@@ -1,8 +1,8 @@
 package app.obsilearn.ui
 
-import app.obsilearn.data.ReadCounter
-import app.obsilearn.data.readTimes
-import app.obsilearn.data.readWhen
+import app.obsi.core.data.ReadCounter
+import app.obsi.core.data.readTimes
+import app.obsi.core.data.readWhen
 import app.obsi.core.data.ArticleDoc as ArticlePictures
 import android.graphics.Typeface
 import androidx.compose.animation.AnimatedVisibility
@@ -272,7 +272,7 @@ fun DocTextReader(itemId: String, built: ArticleDoc.Built, note: String, tools: 
     var atEnd by remember { mutableStateOf(false) }
     var word by remember(itemId) { mutableStateOf(item.positionSec.toInt()) }
     val restored = remember(itemId) { booleanArrayOf(false) }
-    val reads = remember(itemId) { ReadCounter(if (built.doc.words.isEmpty()) 1.0 else item.positionSec / built.doc.words.size) }
+    val reads = remember(itemId) { ReadCounter(fromTop = item.positionSec <= 0.0) }
     androidx.activity.compose.BackHandler(enabled = editingId != null) { editingId = null }
     LaunchedEffect(editingId) { if (editingId == null) tview?.stopResize() }
     LaunchedEffect(tools.searching, tview) {
