@@ -21,14 +21,17 @@ import app.obsi.core.data.SettingsStore
 import app.obsi.core.data.VaultStore
 import app.obsi.core.update.SelfUpdate
 import app.obsi.core.obsidian.ClipperImport
-import app.obsilearn.player.PlayerHost
+import app.obsi.core.player.PlayerHost
+import app.obsi.core.player.PlayerApp
+import app.obsi.core.player.QuickHighlight
+import app.obsi.core.player.LockScreenActivity
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
+class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp {
     override lateinit var settings: SettingsStore
         private set
     lateinit var library: Library
@@ -36,7 +39,7 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
     /** Your sources and the courses in them. */
     lateinit var courses: app.obsilearn.data.CourseStore
         private set
-    lateinit var player: PlayerHost
+    override lateinit var player: PlayerHost
         private set
     override lateinit var updates: SelfUpdate
         private set
@@ -64,7 +67,7 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
     lateinit var rounds: app.obsilearn.data.Rounds
         private set
 
-    val appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+    override val appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
     private val noteUpdates = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
 
     override val recentTags: kotlinx.coroutines.flow.StateFlow<List<String>> by lazy {
@@ -195,7 +198,7 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
         // The decoder for transcripts reads shares through the app's share reader.
         app.obsi.core.speech.Pcm.customSource = { u -> if (u.scheme == "smb") app.obsilearn.data.Smb.media(courses.sourceFor(u.toString()), u.toString()) else null }
         transcriber = app.obsilearn.data.Transcriber(this, courses, offline, library) { learn.value }
-        player = PlayerHost(this, app.obsilearn.data.LessonStreams(courses) { offline }) { settings.value }
+        player = PlayerHost(this, app.obsilearn.data.LessonStreams(this, courses) { offline }, { settings.value })
         // How long a lesson is, once the player knows: "N min left", progress bars and notes need it.
         player.onDuration = { id, sec ->
             val d = sec.toInt()
@@ -227,6 +230,11 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
         }
         moveOldTranscriptKey()
 
+        // The lesson that starts gets its transcript laid out at once, so Highlight on the notification answers quickly.
+        appScope.launch {
+            player.state.map { it.videoId }.distinctUntilChanged().collect { id -> if (id != null) runCatching { QuickHighlight.warm(lockHost, id) } }
+        }
+
         // A lesson saved while it plays goes on from the saved copy.
         appScope.launch {
             offline.saved.collect { saved ->
@@ -250,8 +258,11 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
         player.onEnded = {
             val ended = player.state.value.videoId
             ended?.let { finished(it); autoClip(it) }
-            // Your own queue first; then the course goes on by itself.
-            if (queue.ids.value.isNotEmpty()) playNextInQueue() else ended?.let { playNextInCourse(it) }
+            // The sleep timer was set to the end of this lesson: nothing more plays.
+            if (!player.sleepAtEndHit()) {
+                // Your own queue first; then the course goes on by itself.
+                if (queue.ids.value.isNotEmpty()) playNextInQueue() else ended?.let { playNextInCourse(it) }
+            }
         }
         player.onWatched = { finished(it); autoClip(it) }
         // What plays next waits in the player's own list, so it starts by itself, even with the app closed.
@@ -618,17 +629,17 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
 
     /** Plays the next lesson in the course when the one playing ends, or points at the next reading lesson. */
     /** What plays after [current]: your queue first, then the next lesson in the course. Null for a reading or nothing. */
-    fun upcoming(current: String): app.obsilearn.player.PlayerHost.Upcoming? {
+    fun upcoming(current: String): PlayerHost.Upcoming? {
         val queued = queue.ids.value.filter { it != current && playable(it) }
         queued.asSequence().mapNotNull { library.get(it) }.firstOrNull()?.let { v ->
-            return app.obsilearn.player.PlayerHost.Upcoming(v.meta.id, v.meta.title, v.meta.author, v.resumeSec.takeIf { !v.done } ?: 0.0)
+            return PlayerHost.Upcoming(v.meta.id, v.meta.title, v.meta.author, v.resumeSec.takeIf { !v.done } ?: 0.0)
         }
         if (queued.isNotEmpty()) return null
         if (!learn.value.autoNext) return null
         val n = nextLesson(current) ?: return null
         if (n.media.isBlank()) return null
         val v = library.get(n.id) ?: return null
-        return app.obsilearn.player.PlayerHost.Upcoming(n.id, v.meta.title, v.meta.author, v.positionSec.takeIf { !v.done } ?: 0.0)
+        return PlayerHost.Upcoming(n.id, v.meta.title, v.meta.author, v.positionSec.takeIf { !v.done } ?: 0.0)
     }
 
     private fun playNextInCourse(endedId: String) {
@@ -802,6 +813,22 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
     }
 
     override fun previewLockScreen(context: android.content.Context) = LockScreenActivity.launch(context)
+
+    // ---------- the shared player's service and lock screen ----------
+
+    override val playerAppName = "ObsiLearn"
+
+    override val lockHost by lazy { app.obsilearn.ui.AppLockHost(this) }
+
+    override fun nowPlayingIntent(context: android.content.Context): android.content.Intent =
+        android.content.Intent(context, MainActivity::class.java)
+            .putExtra(MainActivity.EXTRA_NOW_PLAYING, true)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
+    /** A headset or the media card after Android closed the app: the last lesson that plays, not a file you read. */
+    override fun resumeItem(): PlayerHost.Upcoming? =
+        library.videos.value.filter { it.playedAt > 0 && !it.done && !it.meta.isFile && playable(it.meta.id) }.maxByOrNull { it.playedAt }
+            ?.let { PlayerHost.Upcoming(it.meta.id, it.meta.title, it.meta.author, it.resumeSec) }
 
     /** Settings › Export: highlights, lessons and files, and podcasts. */
     override fun exportChoices(): List<app.obsi.core.ui.ExportChoice> {

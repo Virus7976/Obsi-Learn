@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.Build
 import android.util.Log
 import androidx.media3.session.MediaButtonReceiver
+import app.obsi.core.player.PlaybackService
 
 /**
  * Headset and media-card buttons while the app is closed: they start the lesson player again.
