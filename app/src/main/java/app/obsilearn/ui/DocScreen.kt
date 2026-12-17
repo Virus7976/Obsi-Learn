@@ -6,7 +6,10 @@ import app.obsi.core.data.readTimes
 import app.obsi.core.data.readWhen
 import app.obsi.core.ui.ColourGuideMenuItem
 import app.obsi.core.ui.ContextMenuItem
-import app.obsi.core.ui.pdfDarkMatrix
+import app.obsi.core.ui.PdfPageList
+import app.obsi.core.ui.PdfPageMarks
+import app.obsi.core.ui.rememberPdfFile
+import app.obsi.core.ui.rememberPdfMarks
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
@@ -96,9 +99,10 @@ import androidx.compose.ui.viewinterop.AndroidView
 import app.obsi.core.data.ArticleDoc
 import app.obsi.core.ui.CountTime
 import app.obsilearn.ObsiLearnApp
-import app.obsilearn.data.DocHtml
+import app.obsi.core.doc.DocHtml
 import app.obsilearn.data.DocText
-import app.obsilearn.data.PdfWords
+import app.obsi.core.doc.PdfWords
+import app.obsi.core.data.Highlights
 import app.obsilearn.data.sampleSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -384,35 +388,16 @@ private fun PagesHint() {
 @Composable
 private fun PdfPages(file: File, itemId: String, built: app.obsi.core.data.ArticleDoc.Built?) {
     val app = LocalApp.current
-    val scheme = MaterialTheme.colorScheme
     val dark = app.learn.state.collectAsState().value.darkPdf
-    val filter = remember(dark) { if (dark) androidx.compose.ui.graphics.ColorFilter.colorMatrix(pdfDarkMatrix()) else null }
-    val opened = remember(file) {
-        runCatching {
-            val fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-            fd to PdfRenderer(fd)
-        }
-    }
-    DisposableEffect(opened) { onDispose { opened.getOrNull()?.let { (fd, r) -> runCatching { r.close(); fd.close() } } } }
+    // Opened, and every page's size read, off the main thread: a long PDF has hundreds of pages to open.
+    val opened = rememberPdfFile(file) ?: run { Loading("Reading the file…"); return }
     val pdf = opened.getOrNull()
     if (pdf == null) {
         Problem("This PDF could not be opened", "It may be damaged, or locked with a password. Another app may open it.", retry = null)
         return
     }
-    val renderer = pdf.second
-    // The renderer draws one page at a time.
-    val lock = remember(renderer) { Mutex() }
-    // Every page's size, read off the main thread: a long PDF has hundreds of pages to open.
-    val sizesOrNull by produceState<List<Pair<Int, Int>>?>(null, renderer) {
-        value = withContext(Dispatchers.IO) {
-            lock.withLock { runCatching { (0 until renderer.pageCount).map { i -> renderer.openPage(i).use { it.width to it.height } } }.getOrDefault(emptyList()) }
-        }
-    }
-    val sizes = sizesOrNull ?: run { Loading("Reading the file…"); return }
-    // About 48 MB of drawn pages: plenty to scroll back and forth without drawing again.
-    val cache = remember(renderer) { object : android.util.LruCache<Int, Bitmap>(48 * 1024 * 1024) { override fun sizeOf(key: Int, value: Bitmap) = value.byteCount } }
-    var scale by remember { mutableFloatStateOf(1f) }
-    var offsetX by remember { mutableFloatStateOf(0f) }
+    val sizes = pdf.sizes
+    val settings by app.settings.state.collectAsState()
     val videos by app.library.videos.collectAsState()
     val highlights = videos.firstOrNull { it.meta.id == itemId }?.highlights.orEmpty()
     var editingId by remember(itemId) { mutableStateOf<String?>(null) }
@@ -420,16 +405,8 @@ private fun PdfPages(file: File, itemId: String, built: app.obsi.core.data.Artic
     val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
     // Where each word is on its page, so the pages can be highlighted. The text reader works on Android 15
     // and up, and on 12 to 14 with a recent system update. It is null on older phones.
-    val textDoc by produceState<PdfTextDoc?>(null, file) {
-        val d = withContext(Dispatchers.IO) { runCatching { PdfTextDoc.open(file) }.getOrNull() }
-        value = d
-        awaitDispose { d?.close() }
-    }
-    val words by produceState<app.obsilearn.data.PdfWords?>(null, textDoc, built) {
-        val td = textDoc
-        if (built == null || td == null) return@produceState
-        value = withContext(Dispatchers.IO) { lock.withLock { runCatching { PdfMarks.words(td, built) }.getOrNull() } }
-    }
+    val marks = rememberPdfMarks(file, built, pdf.lock)
+    val words = marks?.words
     val start = remember(itemId) { app.docPlaces.of(itemId).page.coerceIn(0, (sizes.size - 1).coerceAtLeast(0)) }
     val state = rememberLazyListState(initialFirstVisibleItemIndex = start)
     // A highlight's link, or a search hit, opens at its page. Its place is a word, so the word is found on the pages.
@@ -438,7 +415,7 @@ private fun PdfPages(file: File, itemId: String, built: app.obsi.core.data.Artic
         val p = pending ?: return@LaunchedEffect
         if (p.first != itemId || sizes.isEmpty()) return@LaunchedEffect
         // Where the words are takes a moment to work out. Wait a little for it, then go by how far in.
-        if (words == null && built != null && textDoc != null) kotlinx.coroutines.delay(3000)
+        if (words == null && built != null && PdfTextDoc.available) kotlinx.coroutines.delay(3000)
         val w = p.second.toInt()
         val total = built?.doc?.words?.size ?: app.library.get(itemId)?.meta?.words ?: 0
         val page = words?.pageOf(w) ?: PdfWords.pageByShare(w, total, sizes.size)
@@ -463,78 +440,30 @@ private fun PdfPages(file: File, itemId: String, built: app.obsi.core.data.Artic
             }
         }
     }
-    Column(Modifier.fillMaxSize()) {
-    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF0E0E0E))) {
-        val widthPx = with(LocalDensity.current) { maxWidth.toPx() }.toInt()
-        LazyColumn(
-            state = state,
-            contentPadding = PaddingValues(vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxSize()
-                .pointerInput(widthPx) {
-                    // Only two fingers zoom. One finger is left alone, so the list scrolls smoothly.
-                    awaitEachGesture {
-                        awaitFirstDown(requireUnconsumed = false)
-                        do {
-                            val e = awaitPointerEvent()
-                            if (e.changes.count { it.pressed } >= 2) {
-                                val zoom = e.calculateZoom()
-                                val pan = e.calculatePan()
-                                scale = (scale * zoom).coerceIn(1f, 4f)
-                                val max = (scale - 1f) * widthPx / 2f
-                                offsetX = if (scale == 1f) 0f else (offsetX + pan.x).coerceIn(-max, max)
-                                e.changes.forEach { if (it.positionChanged()) it.consume() }
-                            }
-                        } while (e.changes.any { it.pressed })
-                    }
-                }
-                .pointerInput(widthPx) {
-                    detectTapGestures(onDoubleTap = { if (scale > 1.05f) { scale = 1f; offsetX = 0f } else scale = 2f })
-                }
-                .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offsetX },
-        ) {
-            items(sizes.size, key = { it }) { i ->
-                val (w, h) = sizes[i]
-                val bmp by produceState(cache.get(i), i, widthPx) {
-                    if (value != null) return@produceState
-                    value = withContext(Dispatchers.IO) {
-                        lock.withLock {
-                            cache.get(i) ?: runCatching {
-                                // One and a half times the screen, so text stays sharp at a light zoom.
-                                val outW = (widthPx * 3 / 2).coerceAtMost(2000)
-                                val outH = (outW.toFloat() * h / w).toInt().coerceAtLeast(1)
-                                renderer.openPage(i).use { p ->
-                                    Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888).also {
-                                        it.eraseColor(android.graphics.Color.WHITE)
-                                        p.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                                    }
-                                }
-                            }.getOrNull()?.also { cache.put(i, it) }
-                        }
-                    }
-                }
-                Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).aspectRatio(w.toFloat() / h).clip(RoundedCornerShape(4.dp)).background(if (dark) Color(0xFF1A1A1A) else Color.White)) {
-                    bmp?.let { Image(it.asImageBitmap(), "Page ${i + 1}", Modifier.fillMaxSize(), colorFilter = filter) }
-                    val map = words
-                    val td = textDoc
-                    if (map != null && built != null && td != null) PageMarks(
-                        td, lock, i, w, h, map, built, itemId, highlights, editingId,
-                        onEdit = { editingId = it },
-                        onDoubleTap = { if (scale > 1.05f) { scale = 1f; offsetX = 0f } else scale = 2f },
-                    )
-                }
-            }
-        }
-        val page = state.firstVisibleItemIndex + 1
-        Text(
-            "$page / ${sizes.size}",
-            Modifier.align(Alignment.BottomCenter).padding(12.dp).clip(RoundedCornerShape(12.dp))
-                .background(scheme.surfaceContainerHigh.copy(alpha = 0.9f)).padding(horizontal = 12.dp, vertical = 4.dp),
-            style = MaterialTheme.typography.labelMedium,
-        )
-        androidx.compose.material3.SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+
+    // A highlight made on a page: saved by the text view's word numbers, so it shows there too.
+    fun commit(range: IntRange) {
+        val b = built ?: return
+        val doc = b.doc
+        val now = app.library.get(itemId)?.highlights ?: return
+        val next = Highlights.apply(now, doc.words, doc::plainText, range.first, range.last, settings.highlightColor) { x, y -> if (settings.showPictures) ArticleDoc.picturesIn(b, x, y) else emptyList() }
+        app.library.edit(itemId) { it.copy(highlights = next) }
+        editingId = next.firstOrNull { it.w0 == range.first && it.w1 == range.last }?.id
     }
-    FileHighlightBar(itemId, editingId, { editingId = null }, snackbar)
+
+    Column(Modifier.fillMaxSize()) {
+        PdfPageList(
+            pdf, state, dark, Modifier.weight(1f).background(Color(0xFF0E0E0E)),
+            overlay = if (marks == null || built == null) null else { i, w, h, zoom ->
+                PdfPageMarks(
+                    marks, pdf.lock, i, w, h, highlights, settings.highlightColor, editingId,
+                    onEdit = { editingId = it }, onPick = { commit(it) }, onDoubleTap = zoom,
+                )
+            },
+        ) {
+            androidx.compose.material3.SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+        }
+        FileHighlightBar(itemId, editingId, { editingId = null }, snackbar)
     }
 }
 

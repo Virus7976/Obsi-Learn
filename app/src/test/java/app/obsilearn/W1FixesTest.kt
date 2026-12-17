@@ -9,7 +9,7 @@ import app.obsilearn.data.FileCache
 import app.obsilearn.data.Layout
 import app.obsilearn.data.Lesson
 import app.obsilearn.data.Module
-import app.obsilearn.data.PdfWords
+import app.obsi.core.doc.PdfWords
 import app.obsilearn.data.Resource
 import app.obsilearn.data.SavedVideo
 import app.obsilearn.data.Source
