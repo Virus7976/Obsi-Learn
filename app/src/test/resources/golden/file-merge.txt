@@ -1,0 +1,46 @@
+---
+title: "Old"
+tags:
+  - "history"
+  - "obsilearn/lesson"
+source: "obsilearn://lesson/file0000001"
+course: "[[History 101]]"
+module: "Week 2"
+created: TODAY
+---
+
+My own words.
+
+> ==🟡genetics and poverty==
+
+> ![](file:///pics/a%20b.png)
+> [Start of the PDF](obsilearn://file/file0000001?t=0)
+
+pic note
+
+> ==🟢a brand new thought==
+> [19% in](obsilearn://file/file0000001?t=195)
+
+my own
+note #idea #big-one
+
+- [37% in](obsilearn://file/file0000001?t=375) a note while it plays #song
+
+> ==🟡look at this chart==
+> [60% in](obsilearn://file/file0000001?t=600)
+
+![](https://x.test/a%20b.png)
+
+> ==🟡the context one==
+> [90% in](obsilearn://file/file0000001?t=900)
+
+> [!context] Context
+> Said right after the break.
+
+^hl-e
+
+## Vocabulary
+
+- **old**
+
+#5/5

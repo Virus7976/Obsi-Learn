@@ -19,7 +19,8 @@ import java.time.ZonedDateTime
 
 
 
-object NoteBuilder {
+/** How ObsiLearn writes a lesson's or a file's note. What every Obsi app writes the same way is in core's [NoteKit]. */
+object NoteBuilder : NoteShape<SavedVideo> {
     /** Opens the lesson in ObsiLearn at that second. */
     fun timeLink(id: String, sec: Double) = "obsilearn://lesson/$id?t=${sec.toInt()}"
 
@@ -31,43 +32,15 @@ object NoteBuilder {
     fun place(video: SavedVideo, at: Double) = app.obsilearn.data.placeLabel(video.meta, at)
 
     /** The colour is a coloured circle right after the opening marks, then the text. */
-    fun styled(h: app.obsi.core.data.Highlight, settings: AppSettings): String {
-        val text = h.text.replace(Regex("\\s*\\n\\s*"), " ").trim()
-        if (settings.highlightSyntax != "obsidian") return text
-        val emoji = app.obsi.core.data.HighlightColors.getOrNull(h.color)?.emoji.orEmpty()
-        return "==$emoji$text=="
-    }
+    fun styled(h: app.obsi.core.data.Highlight, settings: AppSettings): String = NoteKit.styled(h, settings)
 
-    fun highlightEntry(video: SavedVideo, h: app.obsi.core.data.Highlight, settings: AppSettings): String {
-        // A picture alone: the picture stands where the quote's words go.
-        if (h.picture && h.pictures.isNotEmpty()) {
-            val body = settings.highlightFormat
-                .replace("{text}", app.obsi.core.data.Highlights.picturesMarkdown(h.pictures))
-                .replace("{time}", place(video, h.startSec))
-                .replace("{link}", placeLink(video, h.startSec))
-            return (if (h.note.isBlank()) body else body + "\n\n" + h.note.trim()) + tagText(h)
-        }
-        // A note with no highlighted words, such as one written while a song plays.
-        if (h.text.isBlank()) {
-            val note = h.note.replace(Regex("\\s*\\n\\s*"), " ").trim()
-            return "- [" + place(video, h.startSec) + "](" + placeLink(video, h.startSec) + ")" + (if (note.isEmpty()) "" else " $note") + tagText(h)
-        }
-        val body = settings.highlightFormat
-            .replace("{text}", styled(h, settings))
-            .replace("{time}", place(video, h.startSec))
-            .replace("{link}", placeLink(video, h.startSec))
-        val ctx = app.obsi.core.ai.HighlightContext.markdown(h, video.highlights, settings.contextInNote)
-        // Your note and tags right under the quote, as always; the context after them, in its own callout,
-        // so Clips and Obsidian search can tell your words from the AI's.
-        // The pictures the highlight goes around, under the quote.
-        val withPictures = if (h.pictures.isEmpty()) body else body + "\n\n" + app.obsi.core.data.Highlights.picturesMarkdown(h.pictures)
-        val mine = (if (h.note.isBlank()) withPictures else withPictures + "\n\n" + h.note.trim()) + tagText(h)
-        return if (ctx.isEmpty()) mine else mine + "\n\n" + ctx
-    }
+    fun highlightEntry(video: SavedVideo, h: app.obsi.core.data.Highlight, settings: AppSettings): String =
+        NoteKit.entry(h, video.highlights, settings, place(video, h.startSec), placeLink(video, h.startSec))
 
-    /** The tags of one highlight as Obsidian tags, after a space. Empty when it has none. */
-    private fun tagText(h: app.obsi.core.data.Highlight): String =
-        if (h.tags.isEmpty()) "" else " " + h.tags.joinToString(" ") { "#" + it }
+    override fun itemId(item: SavedVideo) = item.meta.id
+    override fun highlightsOf(item: SavedVideo) = item.highlights
+    override fun entry(item: SavedVideo, h: app.obsi.core.data.Highlight, settings: AppSettings) = highlightEntry(item, h, settings)
+    override fun wordsOf(item: SavedVideo) = vocabFor(item)
 
     /** Every saved word, from every Obsi app. The app sets it when it starts. */
     @Volatile var vocab: () -> List<app.obsi.core.data.VocabWord> = { emptyList() }
@@ -76,12 +49,8 @@ object NoteBuilder {
     fun vocabFor(video: SavedVideo) = app.obsi.core.obsidian.VocabNote.from(runCatching { vocab() }.getOrDefault(emptyList()), video.meta.id)
 
     /** The highlights, then the words you saved from it under a Vocabulary heading. */
-    fun highlightsMarkdown(video: SavedVideo, settings: AppSettings): String {
-        val marks = video.highlights.sortedBy { it.startSec }.joinToString("\n\n") { highlightEntry(video, it, settings) }
-            .let { m -> app.obsi.core.ai.HighlightContext.overviewMarkdown(video.meta.id, video.highlights, settings.contextInNote).let { o -> if (o.isBlank() || m.isBlank()) m else o + "\n\n" + m } }
-        val words = app.obsi.core.obsidian.VocabNote.section(vocabFor(video))
-        return listOf(marks, words).filter { it.isNotBlank() }.joinToString("\n\n")
-    }
+    fun highlightsMarkdown(video: SavedVideo, settings: AppSettings): String =
+        NoteKit.highlightsMarkdown(video.meta.id, video.highlights, settings, vocabFor(video)) { highlightEntry(video, it, settings) }
 
     fun transcriptMarkdown(video: SavedVideo, lines: List<Line>): String {
         val sb = StringBuilder()
@@ -146,27 +115,8 @@ object NoteBuilder {
      * Adds the always-on tags and properties to a template's properties.
      * A template value that is already filled in is kept. Tags are joined, never replaced.
      */
-    fun withAutos(base: List<TemplateProperty>, autoTags: List<String>, autoProps: List<TemplateProperty>): List<TemplateProperty> {
-        val out = base.toMutableList()
-        fun clean(t: String) = t.trim().removePrefix("#").trim('"')
-        val tagsToAdd = autoTags.map(::clean).filter { it.isNotBlank() }
-        if (tagsToAdd.isNotEmpty()) {
-            val i = out.indexOfFirst { it.name.equals("tags", ignoreCase = true) }
-            if (i < 0) {
-                out += TemplateProperty("auto:tags", "tags", tagsToAdd.joinToString(","), "multitext")
-            } else {
-                val have = splitList(out[i].value).map(::clean).filter { it.isNotBlank() }
-                out[i] = out[i].copy(value = (have + tagsToAdd).distinct().joinToString(","))
-            }
-        }
-        for (a in autoProps) {
-            if (a.name.isBlank() || a.name.equals("tags", ignoreCase = true)) continue
-            val i = out.indexOfFirst { it.name.equals(a.name, ignoreCase = true) }
-            if (i < 0) out += a.copy(id = "auto:" + a.name)
-            else if (out[i].value.isBlank()) out[i] = out[i].copy(value = a.value)
-        }
-        return out
-    }
+    fun withAutos(base: List<TemplateProperty>, autoTags: List<String>, autoProps: List<TemplateProperty>): List<TemplateProperty> =
+        NoteKit.withAutos(base, autoTags, autoProps)
 
     fun build(
         template: ClipTemplate,
@@ -177,67 +127,12 @@ object NoteBuilder {
         nameOverride: String? = null,
         folderOverride: String? = null,
         vaultOverride: String? = null,
-    ): BuiltNote {
-        val vars = variables(video, lines, settings)
-        val props = withAutos(template.properties, settings.autoTags, settings.autoProps).map { p ->
-            val raw = valueOverrides[p.id] ?: Template.render(p.value, vars)
-            val type = p.type.ifBlank { settings.propertyTypes[p.name] ?: inferType(raw) }
-            BuiltProperty(p, type, raw)
-        }
-        val content = Template.render(template.noteContentFormat, vars)
-        val name = Template.safeName(nameOverride ?: Template.render(template.noteNameFormat, vars)).ifBlank { video.meta.id }
-        val folder = (folderOverride ?: Template.render(template.path, vars)).trim().trim('/')
-        // The vault chosen in Settings wins. A vault name inside an imported template is only a fallback.
-        val vault = vaultOverride ?: settings.vault.ifBlank { template.vault }
-        val md = buildString {
-            if (props.isNotEmpty()) {
-                append("---\n")
-                props.forEach { append(yaml(it)) }
-                append("---\n\n")
-            }
-            append(content)
-        }
-        return BuiltNote(vault, folder, name, template.behavior, props, content, md)
-    }
+    ): BuiltNote = NoteKit.build(template, variables(video, lines, settings), settings, video.meta.id, valueOverrides, nameOverride, folderOverride, vaultOverride)
 
     /** Obsidian's Automatic: the value decides the type. */
-    fun inferType(value: String): String {
-        val t = value.trim()
-        return when {
-            t.equals("true", true) || t.equals("false", true) -> "checkbox"
-            Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(t) -> "date"
-            Regex("^\\d{4}-\\d{2}-\\d{2}T.*").matches(t) && Template.parseDate(t) != null -> "datetime"
-            Regex("^-?\\d+(\\.\\d+)?$").matches(t) -> "number"
-            else -> "text"
-        }
-    }
+    fun inferType(value: String): String = NoteKit.inferType(value)
 
-    // ---------- YAML properties ----------
+    fun splitList(value: String): List<String> = NoteKit.splitList(value)
 
-    private fun quote(s: String) =
-        "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"").replace(Regex("\\s*\\n\\s*"), " ").trim() + "\""
-
-    fun splitList(value: String): List<String> = NoteLists.split(value)
-
-    fun yaml(p: BuiltProperty): String {
-        val key = if (Regex("^[A-Za-z0-9_ -]+$").matches(p.property.name)) p.property.name else quote(p.property.name)
-        val v = p.value.trim()
-        return when (p.type) {
-            "multitext" -> {
-                val items = splitList(v)
-                if (items.isEmpty()) "$key:\n" else "$key:\n" + items.joinToString("") { "  - ${quote(it)}\n" }
-            }
-            "date" -> {
-                val f = Template.formatDate(v, "YYYY-MM-DD")
-                if (v.isEmpty()) "$key:\n" else "$key: ${f ?: v}\n"
-            }
-            "datetime" -> {
-                val f = Template.formatDate(v, "YYYY-MM-DD[T]HH:mm:ss")
-                if (v.isEmpty()) "$key:\n" else "$key: ${f ?: v}\n"
-            }
-            "number" -> if (v.toDoubleOrNull() != null) "$key: $v\n" else "$key:\n"
-            "checkbox" -> "$key: ${v.equals("true", true) || v == "1" || v.equals("yes", true)}\n"
-            else -> if (v.isEmpty()) "$key:\n" else "$key: ${quote(v)}\n"
-        }
-    }
+    fun yaml(p: BuiltProperty): String = NoteKit.yaml(p)
 }

@@ -306,28 +306,26 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp {
         updates.checkIfDue()
     }
 
-    /** Saves the highlights to Obsidian when a video ends, if that is switched on. */
+    /** Saves the highlights to Obsidian when a video ends, if that is switched on. Nothing is asked. */
     fun autoClip(id: String) {
         if (!settings.value.autoClip) return
         // It runs near the end and again at the end. The second run has work only if something changed.
         val now = library.get(id)?.highlights ?: return
-        if (autoClipped[id] == now) return
-        autoClipped[id] = now
+        if (!autoSaves.begin(id, now)) return
         appScope.launch {
-            val message = runCatching { app.obsilearn.obsidian.AutoClip.run(this@ObsiLearnApp, id) }.getOrNull() ?: return@launch
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                // A new note with empty fields waits for you: the save sheet opens, or a notification asks.
-                if (message == app.obsilearn.obsidian.AutoClip.ASK) {
-                    askSave.value = id
-                    if (!inForeground) SaveAsk.post(this@ObsiLearnApp, id)
-                    return@withContext
+            val result = runCatching { app.obsilearn.obsidian.AutoClip.run(this@ObsiLearnApp, id) }
+            // Only a save that worked stops the next try. A failed one runs again at the next chance.
+            val again = autoSaves.end(id, now, result.isSuccess && app.obsilearn.obsidian.AutoClip.worked(result.getOrNull()))
+            result.getOrNull()?.let { message ->
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    android.widget.Toast.makeText(this@ObsiLearnApp, message, android.widget.Toast.LENGTH_LONG).show()
                 }
-                android.widget.Toast.makeText(this@ObsiLearnApp, message, android.widget.Toast.LENGTH_LONG).show()
             }
+            if (again) autoClip(id)
         }
     }
 
-    private val autoClipped = HashMap<String, List<app.obsi.core.data.Highlight>>()
+    private val autoSaves = app.obsi.core.obsidian.AutoSave.Guard()
 
     /** What each lesson is called and where it sits, for the library. */
     private fun lessonMetas(): List<app.obsilearn.data.VideoMeta> = courses.state.value.courses.flatMap { c ->
