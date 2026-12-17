@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Sell
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.TaskAlt
@@ -50,6 +51,7 @@ import app.obsi.core.ui.MenuActionRow
 import app.obsi.core.ui.MenuGroupRow
 import app.obsi.core.ui.MenuPage
 import app.obsi.core.ui.QuickAction
+import app.obsi.core.player.playbackSummary
 
 /**
  * A lesson's ⋮ menu, on the core's [ActionMenu]: quick buttons you pick, then one row per group;
@@ -64,6 +66,8 @@ internal fun ColumnScope.LessonMenuItems(
     close: () -> Unit,
     onAbout: () -> Unit,
     onActions: () -> Unit,
+    /** Opens speed, sleep timer and loop. */
+    onPlayback: () -> Unit,
     openFile: (uri: String, title: String, ext: String) -> Unit,
 ) {
     val app = LocalApp.current
@@ -175,6 +179,22 @@ internal fun ColumnScope.LessonMenuItems(
             ) { open("offline") }
         }
         if (files.isNotEmpty()) MenuGroupRow("Files", Icons.Rounded.AttachFile, "${files.size} with this lesson") { open("files") }
+        // Speed, sleep timer and loop live in one sheet, so they are one row here.
+        if (lesson?.media?.isNotBlank() == true) {
+            val ps by app.player.state.collectAsState()
+            val sleepAt by app.player.sleepAt.collectAsState()
+            val loopWhole by app.player.loop.collectAsState()
+            val loopPart by app.player.abLoop.collectAsState()
+            MenuItem(
+                text = { Text("Speed and sleep timer") },
+                leadingIcon = { Icon(Icons.Rounded.Speed, null) },
+                trailingIcon = {
+                    val bits = playbackSummary(ps.speed, sleepAt, loopWhole || loopPart != null, "lesson")
+                    if (bits.isNotEmpty()) Text(bits, color = scheme.primary)
+                },
+                onClick = { close(); onPlayback() },
+            )
+        }
         MenuItem(
             text = { Text("Tags, queue and note") },
             leadingIcon = { Icon(Icons.Rounded.Sell, null) },

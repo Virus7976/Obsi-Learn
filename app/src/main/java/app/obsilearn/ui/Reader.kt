@@ -159,8 +159,13 @@ import app.obsi.core.data.Highlights
 import app.obsilearn.data.SavedVideo
 import app.obsi.core.data.TranscriptDoc
 import app.obsi.core.obsidian.Template
-import app.obsilearn.player.PlayerHost
-import app.obsilearn.player.PlayerState
+import app.obsi.core.player.PlayerHost
+import app.obsi.core.player.PlayerState
+import app.obsi.core.player.PlaybackSheet
+import app.obsi.core.player.ReaderHeader
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.Speed
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -196,6 +201,8 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     var showChapters by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
     var showActions by remember { mutableStateOf(false) }
+    // Speed, sleep timer and loop, in one sheet.
+    var showPlayback by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var headerHidden by remember { mutableStateOf(false) }
     // The player folds into one row while you read, so the text gets the screen.
@@ -419,7 +426,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
             val noPicture by remember { derivedStateOf { ps.value.noPicture } }
             LaunchedEffect(noPicture) { if (noPicture) snackbar.showSnackbar("This lesson has sound only.") }
             if (!immersive) ReaderHeader(
-                video = video, ps = ps, host = app.player,
+                title = video.meta.title, author = video.meta.author, thumb = video.meta.thumb, ps = ps, host = app.player,
                 collapsed = collapsed, onExpand = { collapsed = false }, onBack = { if (watchFull) watchFull = false else onBack() },
                 searching = searching, onFind = { searching = !searching },
                 pinned = pinned, onPin = { pinned = !pinned; if (pinned) collapsed = false },
@@ -442,10 +449,14 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     QuickAction("refine", "Refine", Icons.Rounded.AutoFixHigh, enabled = transcript != null) { menu = false; app.transcriber.refine(videoId) },
                     QuickAction("note", "Note", Icons.Rounded.Sell) { menu = false; showActions = true },
                     QuickAction("about", "About", Icons.Rounded.Description) { menu = false; showAbout = true },
+                    QuickAction("speed", "Speed", Icons.Rounded.Speed) { menu = false; showPlayback = true },
+                    QuickAction("sleep", "Sleep", Icons.Rounded.Bedtime, on = app.player.sleepAt.value != 0L) { menu = false; showPlayback = true },
+                    QuickAction("loop", "Loop", Icons.Rounded.Repeat, on = app.player.looping) { if (app.player.looping) app.player.loopOff() else app.player.setLoop(true) },
                 )
                 LessonMenuItems(
                     videoId = videoId, done = video.done, hasTranscript = transcript != null, quick = quick,
                     close = { menu = false }, onAbout = { showAbout = true }, onActions = { showActions = true },
+                    onPlayback = { showPlayback = true },
                     openFile = { uri, title, ext -> openFile(ctx, app, videoId, uri, title, ext) },
                 )
             }
@@ -795,6 +806,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
         }
     }
     if (showActions) VideoActionsSheet(videoId, onDismiss = { showActions = false })
+    if (showPlayback) PlaybackSheet(app.player, onDismiss = { showPlayback = false }, noun = "lesson")
     if (showAbout) {
         val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         SmoothSheet(onDismissRequest = { showAbout = false }, sheetState = sheet) {
