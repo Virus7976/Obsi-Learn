@@ -1,8 +1,7 @@
 package app.obsilearn.data
 
-import android.graphics.pdf.PdfRenderer
-import android.os.Build
-import android.os.ParcelFileDescriptor
+import app.obsi.core.doc.DocHtml
+import app.obsi.core.doc.PdfHtml
 import java.io.File
 import java.util.zip.ZipFile
 
@@ -60,43 +59,15 @@ object DocText {
     /**
      * The PDF's text, one section per page. Null when the phone cannot read PDF text, or when the PDF has
      * almost no text (a scan): then the pages are the only way to show it.
-     * With [clean], text printed on page after page ([PdfClean]) and the page labels are left out, and a
-     * paragraph that runs over a page break is kept in one piece.
+     * With [clean], text printed on page after page ([app.obsi.core.doc.PdfClean]) and the page labels are
+     * left out, and a paragraph that runs over a page break is kept in one piece. Built by the core, the
+     * same way as in ObsiRead.
      */
-    fun pdf(file: File, pics: File? = null, clean: Boolean = true): String? {
-        val pages = pdfLines(file) ?: return null
-        val chars = pages.sumOf { p -> p.sumOf { it.length } }
-        if (pages.isEmpty() || chars < 60 * pages.size) return null
-        val found = pics?.let { runCatching { PdfPictures.find(file, it) }.getOrNull() }.orEmpty()
-        val repeated = if (clean) PdfClean.repeated(pages) else emptySet()
-        return buildString {
-            val part = StringBuilder()
-            fun flush() { append(paragraphs(part.toString(), joinLines = true)); part.setLength(0) }
-            pages.forEachIndexed { i, lines ->
-                if (pages.size > 1 && !clean) { flush(); append("<h6>Page ${i + 1}</h6>") }
-                // Each picture goes in before the line under it, so it sits where it is on the page.
-                val left = found.filter { it.page == i }.sortedBy { it.line }.toMutableList()
-                var pageStart = true
-                lines.forEachIndexed { n, text ->
-                    while (left.isNotEmpty() && left.first().line <= n) { flush(); append(img(left.removeAt(0))) }
-                    if (PdfClean.key(text) in repeated) return@forEachIndexed
-                    // Over a page break, text is joined only when the new page goes on mid-sentence (a small letter).
-                    if (pageStart && text.trim().firstOrNull()?.isLowerCase() != true) flush()
-                    pageStart = false
-                    part.append(text).append('\n')
-                }
-                if (left.isNotEmpty()) { flush(); left.forEach { append(img(it)) } }
-            }
-            flush()
-        }
-    }
+    fun pdf(file: File, pics: File? = null, clean: Boolean = true): String? =
+        PdfHtml.article(file, pics, clean, picturesFolder(file))
 
-    private fun img(p: PdfPictures.Picture) = "<img src=\"" + android.net.Uri.fromFile(p.file) + "\">"
-
-    /** Each page's lines of text. */
-    private fun pdfLines(file: File): List<List<String>>? {
-        return app.obsi.core.doc.PdfTextDoc.lines(file)
-    }
+    /** The folder a PDF's pictures have always been kept in here, so they are not looked for again. */
+    fun picturesFolder(file: File): String = Layout.id(file.path, "v5:" + file.length() + ":" + file.lastModified()).take(16)
 
     /** The text of each page, or null when it cannot be read. */
     fun pdfPages(file: File): List<String>? {
@@ -105,43 +76,8 @@ object DocText {
 
     // ---------- text into paragraphs ----------
 
-    /**
-     * Plain text as paragraphs. A blank line starts a new one. With [joinLines] (PDF text), lines that run
-     * on are joined, and a word broken with a hyphen at the end of a line is put back together.
-     */
-    fun paragraphs(text: String, joinLines: Boolean = false): String {
-        val lines = text.replace("\r\n", "\n").replace('\r', '\n').split('\n').map { it.trimEnd() }
-        val out = StringBuilder()
-        val para = StringBuilder()
-        val longest = lines.map { it.trim().length }.sorted().let { if (it.isEmpty()) 0 else it[(it.size * 0.8).toInt().coerceAtMost(it.lastIndex)] }
-        fun flush() {
-            val t = para.toString().trim()
-            if (t.isNotEmpty()) {
-                val bullet = Regex("""^([•●▪◦‣\-–*]|\d{1,3}[.)])\s+""").find(t)
-                if (bullet != null) out.append("<ul><li>").append(DocHtml.esc(t.substring(bullet.range.last + 1))).append("</li></ul>")
-                else out.append("<p>").append(DocHtml.esc(t)).append("</p>")
-            }
-            para.setLength(0)
-        }
-        for (raw in lines) {
-            val line = raw.trim()
-            if (line.isEmpty()) { flush(); continue }
-            val startsItem = Regex("""^([•●▪◦‣\-–*]|\d{1,3}[.)])\s+""").containsMatchIn(line)
-            if (startsItem) flush()
-            if (!joinLines) {
-                if (para.isNotEmpty()) para.append(' ')
-                para.append(line)
-                continue
-            }
-            if (para.isEmpty()) para.append(line)
-            else if (para.endsWith("-") && line.firstOrNull()?.isLowerCase() == true) { para.setLength(para.length - 1); para.append(line) }
-            else { para.append(' ').append(line) }
-            // A short line that ends a sentence ends the paragraph.
-            if (line.length < longest * 0.7 && line.last() in ".!?:\"”") flush()
-        }
-        flush()
-        return out.toString()
-    }
+    /** Plain text as paragraphs; see the core's [PdfHtml.paragraphs]. */
+    fun paragraphs(text: String, joinLines: Boolean = false): String = PdfHtml.paragraphs(text, joinLines)
 
     // ---------- lesson pages ----------
 
