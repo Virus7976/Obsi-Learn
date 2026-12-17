@@ -1,0 +1,95 @@
+title = Eugenics "debate"
+url = obsilearn://lesson/abc12345678
+videoId = abc12345678
+author = Destiny
+channel = Destiny
+course = History 101
+module = Week 2
+published = 2021-06-04
+date = 2026-01-02T03:04:05Z
+time = 2026-01-02T03:04:05Z
+description = First line.
+fullDescription = First line.
+Second line.
+content = > ==🔴genetics and poverty==
+> [0:03](obsilearn://lesson/abc12345678?t=3)
+
+> ==🟢a brand new thought==
+> [1:05](obsilearn://lesson/abc12345678?t=65)
+
+my own
+note #idea #big-one
+
+- [2:05](obsilearn://lesson/abc12345678?t=125) a note while it plays #song
+
+> ==🟡look at this chart==
+> [3:20](obsilearn://lesson/abc12345678?t=200)
+
+![](https://x.test/a%20b.png)
+
+> ==🟡the context one==
+> [5:00](obsilearn://lesson/abc12345678?t=300)
+
+> [!context] Context
+> Said right after the break.
+
+^hl-e
+
+## Vocabulary
+
+- **eugenics**: a bad idea
+  > the eugenics debate
+highlights = > ==🔴genetics and poverty==
+> [0:03](obsilearn://lesson/abc12345678?t=3)
+
+> ==🟢a brand new thought==
+> [1:05](obsilearn://lesson/abc12345678?t=65)
+
+my own
+note #idea #big-one
+
+- [2:05](obsilearn://lesson/abc12345678?t=125) a note while it plays #song
+
+> ==🟡look at this chart==
+> [3:20](obsilearn://lesson/abc12345678?t=200)
+
+![](https://x.test/a%20b.png)
+
+> ==🟡the context one==
+> [5:00](obsilearn://lesson/abc12345678?t=300)
+
+> [!context] Context
+> Said right after the break.
+
+^hl-e
+
+## Vocabulary
+
+- **eugenics**: a bad idea
+  > the eugenics debate
+vocabulary = ## Vocabulary
+
+- **eugenics**: a bad idea
+  > the eugenics debate
+transcript = ## Intro
+
+[0:01](obsilearn://lesson/abc12345678?t=1) hello there
+
+[1:04](obsilearn://lesson/abc12345678?t=64) a brand new thought
+
+## Main part
+
+[2:01](obsilearn://lesson/abc12345678?t=121) second part
+image = 
+thumbnail = 
+duration = 1:02:05
+minutes = 62
+seconds = 3725
+highlightCount = 5
+chapters = Intro,Main part
+tags = history,talk
+category = Debate
+embed = 
+domain = obsilearn
+site = ObsiLearn
+words = 61

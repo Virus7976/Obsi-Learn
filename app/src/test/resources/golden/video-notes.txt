@@ -1,0 +1,488 @@
+=== lesson timed Default
+---
+title: "Eugenics \"debate\""
+source: "obsilearn://lesson/abc12345678"
+course: "[[History 101]]"
+module: "Week 2"
+created: TODAY
+description: "First line."
+tags:
+  - "obsilearn/lesson"
+---
+
+> ==🔴genetics and poverty==
+> [0:03](obsilearn://lesson/abc12345678?t=3)
+
+> ==🟢a brand new thought==
+> [1:05](obsilearn://lesson/abc12345678?t=65)
+
+my own
+note #idea #big-one
+
+- [2:05](obsilearn://lesson/abc12345678?t=125) a note while it plays #song
+
+> ==🟡look at this chart==
+> [3:20](obsilearn://lesson/abc12345678?t=200)
+
+![](https://x.test/a%20b.png)
+
+> ==🟡the context one==
+> [5:00](obsilearn://lesson/abc12345678?t=300)
+
+> [!context] Context
+> Said right after the break.
+
+^hl-e
+
+## Vocabulary
+
+- **eugenics**: a bad idea
+  > the eugenics debate
+
+--- override: V2 | A/B/My name
+---
+title: "Over"
+source: "obsilearn://lesson/abc12345678"
+course: "[[History 101]]"
+module: "Week 2"
+created: TODAY
+description: "First line."
+tags:
+  - "obsilearn/lesson"
+---
+
+> ==🔴genetics and poverty==
+> [0:03](obsilearn://lesson/abc12345678?t=3)
+
+> ==🟢a brand new thought==
+> [1:05](obsilearn://lesson/abc12345678?t=65)
+
+my own
+note #idea #big-one
+
+- [2:05](obsilearn://lesson/abc12345678?t=125) a note while it plays #song
+
+> ==🟡look at this chart==
+> [3:20](obsilearn://lesson/abc12345678?t=200)
+
+![](https://x.test/a%20b.png)
+
+> ==🟡the context one==
+> [5:00](obsilearn://lesson/abc12345678?t=300)
+
+> [!context] Context
+> Said right after the break.
+
+^hl-e
+
+## Vocabulary
+
+- **eugenics**: a bad idea
+  > the eugenics debate
+
+=== file timed Default
+---
+title: "Slides"
+source: "obsilearn://lesson/file0000001"
+course: "[[History 101]]"
+module: "Week 2"
+created: TODAY
+description:
+tags:
+  - "obsilearn/lesson"
+---
+
+> ![](file:///pics/a%20b.png)
+> [Start of the PDF](obsilearn://file/file0000001?t=0)
+
+pic note
+
+> ==🔴genetics and poverty==
+> [Start of the PDF](obsilearn://file/file0000001?t=9)
+
+> ==🟢a brand new thought==
+> [19% in](obsilearn://file/file0000001?t=195)
+
+my own
+note #idea #big-one
+
+- [37% in](obsilearn://file/file0000001?t=375) a note while it plays #song
+
+> ==🟡look at this chart==
+> [60% in](obsilearn://file/file0000001?t=600)
+
+![](https://x.test/a%20b.png)
+
+> ==🟡the context one==
+> [90% in](obsilearn://file/file0000001?t=900)
+
+> [!context] Context
+> Said right after the break.
+
+^hl-e
+
+--- override: V2 | A/B/My name
+---
+title: "Over"
+source: "obsilearn://lesson/file0000001"
+course: "[[History 101]]"
+module: "Week 2"
+created: TODAY
+description:
+tags:
+  - "obsilearn/lesson"
+---
+
+> ![](file:///pics/a%20b.png)
+> [Start of the PDF](obsilearn://file/file0000001?t=0)
+
+pic note
+
+> ==🔴genetics and poverty==
+> [Start of the PDF](obsilearn://file/file0000001?t=9)
+
+> ==🟢a brand new thought==
+> [19% in](obsilearn://file/file0000001?t=195)
+
+my own
+note #idea #big-one
+
+- [37% in](obsilearn://file/file0000001?t=375) a note while it plays #song
+
+> ==🟡look at this chart==
+> [60% in](obsilearn://file/file0000001?t=600)
+
+![](https://x.test/a%20b.png)
+
+> ==🟡the context one==
+> [90% in](obsilearn://file/file0000001?t=900)
+
+> [!context] Context
+> Said right after the break.
+
+^hl-e
+
+=== lesson timed Big Idea
+---
+source: "obsilearn://lesson/abc12345678"
+author:
+  - "Destiny"
+published: 2021-06-04
+Big Idea:
+tags:
+---
+
+> ==🔴genetics and poverty==
+> [0:03](obsilearn://lesson/abc12345678?t=3)
+
+> ==🟢a brand new thought==
+> [1:05](obsilearn://lesson/abc12345678?t=65)
+
+my own
+note #idea #big-one
+
+- [2:05](obsilearn://lesson/abc12345678?t=125) a note while it plays #song
+
+> ==🟡look at this chart==
+> [3:20](obsilearn://lesson/abc12345678?t=200)
+
+![](https://x.test/a%20b.png)
+
+> ==🟡the context one==
+> [5:00](obsilearn://lesson/abc12345678?t=300)
+
+> [!context] Context
+> Said right after the break.
+
+^hl-e
+
+## Vocabulary
+
+- **eugenics**: a bad idea
+  > the eugenics debate
+
+[[TODAY]]
+
+--- override: V2 | A/B/My name
+---
+source: "Over"
+author:
+  - "Destiny"
+published: 2021-06-04
+Big Idea:
+tags:
+---
+
+> ==🔴genetics and poverty==
+> [0:03](obsilearn://lesson/abc12345678?t=3)
+
+> ==🟢a brand new thought==
+> [1:05](obsilearn://lesson/abc12345678?t=65)
+
+my own
+note #idea #big-one
+
+- [2:05](obsilearn://lesson/abc12345678?t=125) a note while it plays #song
+
+> ==🟡look at this chart==
+> [3:20](obsilearn://lesson/abc12345678?t=200)
+
+![](https://x.test/a%20b.png)
+
+> ==🟡the context one==
+> [5:00](obsilearn://lesson/abc12345678?t=300)
+
+> [!context] Context
+> Said right after the break.
+
+^hl-e
+
+## Vocabulary
+
+- **eugenics**: a bad idea
+  > the eugenics debate
+
+[[TODAY]]
+
+=== file timed Big Idea
+---
+source: "obsilearn://lesson/file0000001"
+author:
+  - "History 101"
+published:
+Big Idea:
+tags:
+---
+
+> ![](file:///pics/a%20b.png)
+> [Start of the PDF](obsilearn://file/file0000001?t=0)
+
+pic note
+
+> ==🔴genetics and poverty==
+> [Start of the PDF](obsilearn://file/file0000001?t=9)
+
+> ==🟢a brand new thought==
+> [19% in](obsilearn://file/file0000001?t=195)
+
+my own
+note #idea #big-one
+
+- [37% in](obsilearn://file/file0000001?t=375) a note while it plays #song
+
+> ==🟡look at this chart==
+> [60% in](obsilearn://file/file0000001?t=600)
+
+![](https://x.test/a%20b.png)
+
+> ==🟡the context one==
+> [90% in](obsilearn://file/file0000001?t=900)
+
+> [!context] Context
+> Said right after the break.
+
+^hl-e
+
+[[TODAY]]
+
+--- override: V2 | A/B/My name
+---
+source: "Over"
+author:
+  - "History 101"
+published:
+Big Idea:
+tags:
+---
+
+> ![](file:///pics/a%20b.png)
+> [Start of the PDF](obsilearn://file/file0000001?t=0)
+
+pic note
+
+> ==🔴genetics and poverty==
+> [Start of the PDF](obsilearn://file/file0000001?t=9)
+
+> ==🟢a brand new thought==
+> [19% in](obsilearn://file/file0000001?t=195)
+
+my own
+note #idea #big-one
+
+- [37% in](obsilearn://file/file0000001?t=375) a note while it plays #song
+
+> ==🟡look at this chart==
+> [60% in](obsilearn://file/file0000001?t=600)
+
+![](https://x.test/a%20b.png)
+
+> ==🟡the context one==
+> [90% in](obsilearn://file/file0000001?t=900)
+
+> [!context] Context
+> Said right after the break.
+
+^hl-e
+
+[[TODAY]]
+
+=== lesson arrow Default
+---
+title: "Eugenics \"debate\""
+source: "obsilearn://lesson/abc12345678"
+course: "[[History 101]]"
+module: "Week 2"
+created: TODAY
+description: "First line."
+tags:
+  - "obsilearn/lesson"
+---
+
+## Intro
+
+[0:01](obsilearn://lesson/abc12345678?t=1) hello there
+
+[1:04](obsilearn://lesson/abc12345678?t=64) a brand new thought
+
+## Main part
+
+[2:01](obsilearn://lesson/abc12345678?t=121) second part
+
+--- override: V2 | A/B/My name
+---
+title: "Over"
+source: "obsilearn://lesson/abc12345678"
+course: "[[History 101]]"
+module: "Week 2"
+created: TODAY
+description: "First line."
+tags:
+  - "obsilearn/lesson"
+---
+
+## Intro
+
+[0:01](obsilearn://lesson/abc12345678?t=1) hello there
+
+[1:04](obsilearn://lesson/abc12345678?t=64) a brand new thought
+
+## Main part
+
+[2:01](obsilearn://lesson/abc12345678?t=121) second part
+
+=== file arrow Default
+---
+title: "Slides"
+source: "obsilearn://lesson/file0000001"
+course: "[[History 101]]"
+module: "Week 2"
+created: TODAY
+description:
+tags:
+  - "obsilearn/lesson"
+---
+
+[0:01](obsilearn://lesson/file0000001?t=1) hello there
+
+[1:04](obsilearn://lesson/file0000001?t=64) a brand new thought
+
+[2:01](obsilearn://lesson/file0000001?t=121) second part
+
+--- override: V2 | A/B/My name
+---
+title: "Over"
+source: "obsilearn://lesson/file0000001"
+course: "[[History 101]]"
+module: "Week 2"
+created: TODAY
+description:
+tags:
+  - "obsilearn/lesson"
+---
+
+[0:01](obsilearn://lesson/file0000001?t=1) hello there
+
+[1:04](obsilearn://lesson/file0000001?t=64) a brand new thought
+
+[2:01](obsilearn://lesson/file0000001?t=121) second part
+
+=== lesson arrow Big Idea
+---
+source: "obsilearn://lesson/abc12345678"
+author:
+  - "Destiny"
+published: 2021-06-04
+Big Idea:
+tags:
+---
+
+## Intro
+
+[0:01](obsilearn://lesson/abc12345678?t=1) hello there
+
+[1:04](obsilearn://lesson/abc12345678?t=64) a brand new thought
+
+## Main part
+
+[2:01](obsilearn://lesson/abc12345678?t=121) second part
+
+[[TODAY]]
+
+--- override: V2 | A/B/My name
+---
+source: "Over"
+author:
+  - "Destiny"
+published: 2021-06-04
+Big Idea:
+tags:
+---
+
+## Intro
+
+[0:01](obsilearn://lesson/abc12345678?t=1) hello there
+
+[1:04](obsilearn://lesson/abc12345678?t=64) a brand new thought
+
+## Main part
+
+[2:01](obsilearn://lesson/abc12345678?t=121) second part
+
+[[TODAY]]
+
+=== file arrow Big Idea
+---
+source: "obsilearn://lesson/file0000001"
+author:
+  - "History 101"
+published:
+Big Idea:
+tags:
+---
+
+[0:01](obsilearn://lesson/file0000001?t=1) hello there
+
+[1:04](obsilearn://lesson/file0000001?t=64) a brand new thought
+
+[2:01](obsilearn://lesson/file0000001?t=121) second part
+
+[[TODAY]]
+
+--- override: V2 | A/B/My name
+---
+source: "Over"
+author:
+  - "History 101"
+published:
+Big Idea:
+tags:
+---
+
+[0:01](obsilearn://lesson/file0000001?t=1) hello there
+
+[1:04](obsilearn://lesson/file0000001?t=64) a brand new thought
+
+[2:01](obsilearn://lesson/file0000001?t=121) second part
+
+[[TODAY]]
+

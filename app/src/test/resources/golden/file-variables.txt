@@ -1,0 +1,83 @@
+title = Slides
+url = obsilearn://lesson/file0000001
+videoId = file0000001
+author = History 101
+channel = History 101
+course = History 101
+module = Week 2
+published = 
+date = 2026-01-02T03:04:05Z
+time = 2026-01-02T03:04:05Z
+description = 
+fullDescription = 
+content = > ![](file:///pics/a%20b.png)
+> [Start of the PDF](obsilearn://file/file0000001?t=0)
+
+pic note
+
+> ==🔴genetics and poverty==
+> [Start of the PDF](obsilearn://file/file0000001?t=9)
+
+> ==🟢a brand new thought==
+> [19% in](obsilearn://file/file0000001?t=195)
+
+my own
+note #idea #big-one
+
+- [37% in](obsilearn://file/file0000001?t=375) a note while it plays #song
+
+> ==🟡look at this chart==
+> [60% in](obsilearn://file/file0000001?t=600)
+
+![](https://x.test/a%20b.png)
+
+> ==🟡the context one==
+> [90% in](obsilearn://file/file0000001?t=900)
+
+> [!context] Context
+> Said right after the break.
+
+^hl-e
+highlights = > ![](file:///pics/a%20b.png)
+> [Start of the PDF](obsilearn://file/file0000001?t=0)
+
+pic note
+
+> ==🔴genetics and poverty==
+> [Start of the PDF](obsilearn://file/file0000001?t=9)
+
+> ==🟢a brand new thought==
+> [19% in](obsilearn://file/file0000001?t=195)
+
+my own
+note #idea #big-one
+
+- [37% in](obsilearn://file/file0000001?t=375) a note while it plays #song
+
+> ==🟡look at this chart==
+> [60% in](obsilearn://file/file0000001?t=600)
+
+![](https://x.test/a%20b.png)
+
+> ==🟡the context one==
+> [90% in](obsilearn://file/file0000001?t=900)
+
+> [!context] Context
+> Said right after the break.
+
+^hl-e
+vocabulary = 
+transcript = 
+image = 
+thumbnail = 
+duration = 0:00
+minutes = 0
+seconds = 0
+highlightCount = 6
+chapters = 
+tags = history,talk
+category = Debate
+embed = 
+domain = obsilearn
+site = ObsiLearn
+words = 66
