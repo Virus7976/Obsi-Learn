@@ -94,6 +94,8 @@ class NoteGoldenTest {
         val fnote = NoteBuilder.build(timed.templates.first(), file, emptyList(), timed)
         val fm = Updater.merge(old, fnote, file, timed)
         check("file-merge", mask(fm.text) + "\n#" + fm.addedHighlights + "/" + fm.addedProps)
+        // A picture alone is found in the note by its picture, so a second update adds nothing (it was added every time).
+        assertEquals(false, Updater.merge(fm.text, fnote, file, timed).changed)
     }
 
     @Test fun yaml() {
