@@ -129,6 +129,8 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
             }
             override fun doc(itemId: String): app.obsi.core.data.TranscriptDoc? {
                 val v = library.get(itemId) ?: return null
+                // A PDF, document or reading lesson has no transcript: read its text the way the reader does.
+                if (v.meta.isFile) return fileDoc(v.meta)
                 val tr = library.loadTranscript(itemId) ?: return null
                 return app.obsi.core.data.TranscriptDoc.build(tr.cues, v.chapters, settings.value.lineLength, false)
             }
@@ -473,6 +475,20 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
      * Makes sure a lesson's file has its own item, so its highlights, place and words are kept.
      * Returns the item id. Nothing is made for a file with no lesson.
      */
+    /**
+     * A file's text, built the same way the reader builds it, so the highlights' word numbers match.
+     * Null when the file cannot be reached or has no text (a scan).
+     */
+    fun fileDoc(meta: app.obsilearn.data.VideoMeta): app.obsi.core.data.TranscriptDoc? = runCatching {
+        val sourceId = courses.find(meta.parent)?.first?.sourceId.orEmpty()
+        val f = localFile(sourceId, meta.file)
+        val ext = meta.ext.ifBlank { app.obsilearn.ui.DocNav.ext(meta.file) }
+        val out = app.obsilearn.data.DocText.build(f, ext, java.io.File(cacheDir, "pdf-pictures"), learn.state.value.cleanPdf) { src ->
+            runCatching { android.net.Uri.fromFile(localFile(sourceId, app.obsilearn.data.DocText.resolve(meta.file, src))).toString() }.getOrNull()
+        }
+        app.obsilearn.data.DocText.article(out!!.html, meta.title).doc.takeIf { it.words.isNotEmpty() }
+    }.onFailure { android.util.Log.w("ObsiLearn", "file text failed", it) }.getOrNull()
+
     fun fileItem(lessonId: String, uri: String, title: String, ext: String): String? {
         val (c, m, l) = courses.find(lessonId) ?: return null
         val id = fileId(lessonId, uri)
@@ -590,13 +606,14 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost {
     }
 
     /** Adds a video link or file as a lesson in "Links", and returns the lesson id. */
-    fun addLink(link: String): String {
+    suspend fun addLink(link: String): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val sid = "links"
         val s = courses.source(sid)
         val lines = (s?.uri.orEmpty().lines().filter { it.isNotBlank() } + link.trim()).distinct()
         courses.addSource(app.obsilearn.data.Source(sid, "links", "Links", lines.joinToString("\n"), addedAt = s?.addedAt ?: System.currentTimeMillis()))
-        kotlinx.coroutines.runBlocking { runCatching { courses.scan(sid) } }
-        return app.obsilearn.data.Layout.id(sid, link.trim())
+        // Off the screen's thread: a scan that waits must never freeze the app.
+        runCatching { courses.scan(sid) }
+        app.obsilearn.data.Layout.id(sid, link.trim())
     }
 
     /** Reads a source again and tells you how it went. */

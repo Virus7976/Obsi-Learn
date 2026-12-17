@@ -137,8 +137,12 @@ class CourseStore(private val context: Context) : JsonFileStore<CourseData>(File
     /** Source ids being read right now. */
     val scanning: StateFlow<Set<String>> = _scanning.asStateFlow()
 
-    override fun encode(value: CourseData) = storeJson.encodeToString(CourseData.serializer(), value)
+    // Each source's password or sign-in is locked in the file, and opened again on reading.
+    override fun encode(value: CourseData) = storeJson.encodeToString(
+        CourseData.serializer(), value.copy(sources = value.sources.map { it.copy(secret = app.obsi.core.data.Secrets.seal(it.secret)) }),
+    )
     override fun decode(text: String) = storeJson.decodeFromString(CourseData.serializer(), text)
+        .let { d -> d.copy(sources = d.sources.map { it.copy(secret = app.obsi.core.data.Secrets.open(it.secret)) }) }
 
     val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)

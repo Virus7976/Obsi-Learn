@@ -3,9 +3,7 @@ package app.obsilearn.ui
 import app.obsi.core.data.ArticleDoc as ArticlePictures
 import android.graphics.Point
 import android.graphics.RectF
-import android.graphics.pdf.PdfRenderer
-import android.graphics.pdf.models.selection.SelectionBoundary
-import androidx.annotation.RequiresApi
+import app.obsi.core.doc.PdfTextDoc
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -39,38 +37,26 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** Highlighting on a PDF's pages. Android 15 and up can read where a PDF's text is. */
-@RequiresApi(35)
+/** Highlighting on a PDF's pages, on every phone that can read where a PDF's text is ([PdfTextDoc]). */
 internal object PdfMarks {
     /** Where each word of the text view is on the pages. Reads every page's text once. */
-    fun words(renderer: PdfRenderer, built: ArticleDoc.Built): PdfWords {
+    fun words(text: PdfTextDoc, built: ArticleDoc.Built): PdfWords {
         val d = built.doc
-        val pages = (0 until renderer.pageCount).map { i -> renderer.openPage(i).use { p -> p.textContents.joinToString("\n") { it.text } } }
-        return PdfWords.match(d.words.map { d.text.substring(it.charStart, it.charEnd) }, pages)
+        return PdfWords.match(d.words.map { d.text.substring(it.charStart, it.charEnd) }, text.allText())
     }
 
     /** The boxes around letters [from] to [to] on a page, in page points. */
-    fun boxes(p: PdfRenderer.Page, from: Int, to: Int): List<RectF> =
-        runCatching { p.selectContent(SelectionBoundary(from), SelectionBoundary(to)) }.getOrNull()
-            ?.selectedTextContents?.flatMap { it.bounds }.orEmpty()
-
-    /**
-     * The letter under a point. Android gives no letter number for a selection made from a point, so
-     * select from the page start to the point and count the letters. The count includes the letter under it.
-     */
-    private fun letterAt(p: PdfRenderer.Page, pt: Point): Int? =
-        runCatching { p.selectContent(SelectionBoundary(0), SelectionBoundary(pt)) }.getOrNull()
-            ?.selectedTextContents?.sumOf { it.text.length }?.takeIf { it > 0 }
+    fun boxes(p: PdfTextDoc.Page, from: Int, to: Int): List<RectF> = p.boxes(from, to)
 
     /** The whole words between two points on [page]. */
-    fun wordsBetween(p: PdfRenderer.Page, page: Int, words: PdfWords, a: Point, b: Point): IntRange? {
-        val x = letterAt(p, a) ?: return null
-        val y = letterAt(p, b) ?: return null
+    fun wordsBetween(p: PdfTextDoc.Page, page: Int, words: PdfWords, a: Point, b: Point): IntRange? {
+        val x = p.letterAt(a) ?: return null
+        val y = p.letterAt(b) ?: return null
         return words.words(page, minOf(x, y) - 1, maxOf(x, y))
     }
 
     /** The boxes around whole words [w] on [page]. */
-    fun wordBoxes(p: PdfRenderer.Page, page: Int, words: PdfWords, w: IntRange): List<RectF> {
+    fun wordBoxes(p: PdfTextDoc.Page, page: Int, words: PdfWords, w: IntRange): List<RectF> {
         val l = words.letters(page, w.first, w.last) ?: return emptyList()
         return boxes(p, l.first, l.last + 1)
     }
@@ -81,10 +67,9 @@ internal object PdfMarks {
  * A tap on a highlight opens its note. The words are saved by the same numbers as in the text view, so a
  * highlight shows in both, and goes to review, search and Obsidian like every other.
  */
-@RequiresApi(35)
 @Composable
 internal fun PageMarks(
-    renderer: PdfRenderer, lock: Mutex, page: Int, pageW: Int, pageH: Int,
+    text: PdfTextDoc, lock: Mutex, page: Int, pageW: Int, pageH: Int,
     words: PdfWords, built: ArticleDoc.Built, itemId: String, highlights: List<Highlight>,
     editingId: String?, onEdit: (String?) -> Unit, onDoubleTap: () -> Unit,
 ) {
@@ -97,7 +82,7 @@ internal fun PageMarks(
         value = withContext(Dispatchers.IO) {
             lock.withLock {
                 runCatching {
-                    renderer.openPage(page).use { p ->
+                    text.page(page) { p ->
                         mine.mapNotNull { h ->
                             val l = words.letters(page, h.w0, h.w1) ?: return@mapNotNull null
                             PdfMarks.boxes(p, l.first, l.last + 1).takeIf { it.isNotEmpty() }?.let { h to it }
@@ -116,7 +101,7 @@ internal fun PageMarks(
         val (w, rs) = withContext(Dispatchers.IO) {
             lock.withLock {
                 runCatching {
-                    renderer.openPage(page).use { p ->
+                    text.page(page) { p ->
                         val w = PdfMarks.wordsBetween(p, page, words, d.first, d.second)
                         w to (w?.let { PdfMarks.wordBoxes(p, page, words, it) }.orEmpty())
                     }
@@ -148,7 +133,7 @@ internal fun PageMarks(
                         // The words the finger let go on. Work them out once more if the last move is not in yet.
                         if (d != null) scope.launch {
                             val w = withContext(Dispatchers.IO) {
-                                lock.withLock { runCatching { renderer.openPage(page).use { p -> PdfMarks.wordsBetween(p, page, words, d.first, d.second) } }.getOrNull() }
+                                lock.withLock { runCatching { text.page(page) { p -> PdfMarks.wordsBetween(p, page, words, d.first, d.second) } }.getOrNull() }
                             } ?: picked
                             picked = null
                             if (w != null) commit(w)

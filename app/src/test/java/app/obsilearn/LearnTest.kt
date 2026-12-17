@@ -47,6 +47,11 @@ class LayoutTest {
         assertTrue(c.modules[1].lessons[1].page.endsWith("The Sales Call.html"))
     }
 
+    @Test fun oneCourseFolderAtTheTopIsNamedAfterThatFolder() {
+        val c = Layout.courses(src, listOf(e("DAV Test Course", "01 Intro.mp4"), e("DAV Test Course", "02 Next.mp4"))).single()
+        assertEquals("DAV Test Course", c.title)
+    }
+
     @Test fun aFolderOfVideosIsOneCourseWithOneModule() {
         val files = listOf(e("b.mp4"), e("a.mp4"), e("c.mp3"), e("cover.jpg"))
         val c = Layout.courses(src, files).single()

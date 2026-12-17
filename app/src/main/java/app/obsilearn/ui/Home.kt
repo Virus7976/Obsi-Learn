@@ -276,7 +276,7 @@ fun HomeScreen(
             if (browsing && resumeAll.isNotEmpty()) {
                 item("resume-label") { SectionHeader("Pick up where you left off", resumeAll.size, limit = 3) { page = "resume" } }
                 items(resumeAll.take(3), key = { "r" + it.meta.id }) { v ->
-                    androidx.compose.foundation.layout.Box(Modifier.animateItem()) { ContinueRow(v, onMoreVideo, ::toggleDone) { onOpen(v.meta.id) } }
+                    androidx.compose.foundation.layout.Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { ContinueRow(v, onMoreVideo, ::toggleDone) { onOpen(v.meta.id) } }
                 }
             }
 

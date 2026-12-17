@@ -54,8 +54,8 @@ object DocText {
 
     // ---------- PDF ----------
 
-    /** Can this phone read text out of a PDF? Android 15 and up can. */
-    val pdfText: Boolean get() = Build.VERSION.SDK_INT >= 35
+    /** Can this phone read text out of a PDF? Android 15 and up can, and 12 to 14 with a recent system update. */
+    val pdfText: Boolean get() = app.obsi.core.doc.PdfTextDoc.available
 
     /**
      * The PDF's text, one section per page. Null when the phone cannot read PDF text, or when the PDF has
@@ -64,7 +64,6 @@ object DocText {
      * paragraph that runs over a page break is kept in one piece.
      */
     fun pdf(file: File, pics: File? = null, clean: Boolean = true): String? {
-        if (Build.VERSION.SDK_INT < 35) return null
         val pages = pdfLines(file) ?: return null
         val chars = pages.sumOf { p -> p.sumOf { it.length } }
         if (pages.isEmpty() || chars < 60 * pages.size) return null
@@ -96,28 +95,13 @@ object DocText {
 
     /** Each page's lines of text. */
     private fun pdfLines(file: File): List<List<String>>? {
-        if (Build.VERSION.SDK_INT < 35) return null
-        return runCatching {
-            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
-                PdfRenderer(fd).use { r -> (0 until r.pageCount).map { i -> r.openPage(i).use { p -> PdfPictures.lines(p) } } }
-            }
-        }.getOrNull()
+        return app.obsi.core.doc.PdfTextDoc.lines(file)
     }
 
     /** The text of each page, or null when it cannot be read. */
     fun pdfPages(file: File): List<String>? {
-        if (Build.VERSION.SDK_INT < 35) return null
-        return runCatching {
-            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
-                PdfRenderer(fd).use { r ->
-                    (0 until r.pageCount).map { i -> r.openPage(i).use { p -> pageText(p) } }
-                }
-            }
-        }.getOrNull()
+        return app.obsi.core.doc.PdfTextDoc.pages(file)
     }
-
-    @androidx.annotation.RequiresApi(35)
-    private fun pageText(p: PdfRenderer.Page): String = p.textContents.joinToString("\n") { it.text }
 
     // ---------- text into paragraphs ----------
 

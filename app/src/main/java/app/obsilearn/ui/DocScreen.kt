@@ -1,5 +1,6 @@
 package app.obsilearn.ui
 
+import app.obsi.core.doc.PdfTextDoc
 import app.obsi.core.data.ReadCounter
 import app.obsi.core.data.readTimes
 import app.obsi.core.data.readWhen
@@ -284,7 +285,7 @@ fun DocScreen(req: DocRequest, onBack: () -> Unit) {
                 showText -> DocTextReader(itemId, r!!.built!!, r.note, tools) { if (reading) NextLessonCard(req.lessonId, markDone = true, Modifier.fillMaxWidth()) }
                 ext == "pdf" -> Column(Modifier.fillMaxSize()) {
                     // Say once how to highlight on the pages, when this PDF has text.
-                    if (r?.built != null && android.os.Build.VERSION.SDK_INT >= 35) PagesHint()
+                    if (r?.built != null && PdfTextDoc.available) PagesHint()
                     PdfPages(f.getOrThrow(), itemId, r?.built)
                 }
                 hasOriginal -> PageView(f.getOrThrow(), ext) { src ->
@@ -407,10 +408,13 @@ private fun PdfPages(file: File, itemId: String, built: app.obsi.core.data.Artic
     var editingId by remember(itemId) { mutableStateOf<String?>(null) }
     androidx.activity.compose.BackHandler(enabled = editingId != null) { editingId = null }
     val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
-    // Where each word is on its page, so the pages can be highlighted. Only Android 15 and up read PDF text.
-    val words by produceState<app.obsilearn.data.PdfWords?>(null, renderer, built) {
-        if (built == null || android.os.Build.VERSION.SDK_INT < 35) return@produceState
-        value = withContext(Dispatchers.IO) { lock.withLock { runCatching { PdfMarks.words(renderer, built) }.getOrNull() } }
+    // Where each word is on its page, so the pages can be highlighted. The text reader works on Android 15
+    // and up, and on 12 to 14 with a recent system update. It is null on older phones.
+    val textDoc = remember(file) { PdfTextDoc.open(file) }
+    DisposableEffect(textDoc) { onDispose { textDoc?.close() } }
+    val words by produceState<app.obsilearn.data.PdfWords?>(null, textDoc, built) {
+        if (built == null || textDoc == null) return@produceState
+        value = withContext(Dispatchers.IO) { lock.withLock { runCatching { PdfMarks.words(textDoc, built) }.getOrNull() } }
     }
     val start = remember(itemId) { app.docPlaces.of(itemId).page.coerceIn(0, (sizes.size - 1).coerceAtLeast(0)) }
     val state = rememberLazyListState(initialFirstVisibleItemIndex = start)
@@ -485,8 +489,8 @@ private fun PdfPages(file: File, itemId: String, built: app.obsi.core.data.Artic
                 Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).aspectRatio(w.toFloat() / h).clip(RoundedCornerShape(4.dp)).background(if (dark) Color(0xFF1A1A1A) else Color.White)) {
                     bmp?.let { Image(it.asImageBitmap(), "Page ${i + 1}", Modifier.fillMaxSize(), colorFilter = filter) }
                     val map = words
-                    if (map != null && built != null && android.os.Build.VERSION.SDK_INT >= 35) PageMarks(
-                        renderer, lock, i, w, h, map, built, itemId, highlights, editingId,
+                    if (map != null && built != null && textDoc != null) PageMarks(
+                        textDoc, lock, i, w, h, map, built, itemId, highlights, editingId,
                         onEdit = { editingId = it },
                         onDoubleTap = { if (scale > 1.05f) { scale = 1f; offsetX = 0f } else scale = 2f },
                     )

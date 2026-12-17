@@ -178,7 +178,12 @@ object Layout {
         val depths = files.filter { isMedia(it) }.map { it.folders.size }
         // Media two or more folders down: the top folders are courses, and the ones under them are modules.
         val library = !source.oneCourse && depths.isNotEmpty() && depths.min() >= 2
-        if (!library) return listOf(course(source, source.name, emptyList(), files, now))
+        if (!library) {
+            // Everything in one folder (an address one level above the course): that folder names it.
+            val tops = media.map { it.folders.firstOrNull() }.distinct()
+            val name = tops.singleOrNull()?.let { title(it) } ?: source.name
+            return listOf(course(source, name, emptyList(), files, now))
+        }
         return files.groupBy { it.folders.first() }
             .filter { (_, list) -> list.any { isMedia(it) } }
             .map { (top, list) -> course(source, title(top), listOf(top), list.map { it.copy(path = it.path.drop(1)) }, now) }
