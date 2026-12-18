@@ -321,32 +321,6 @@ fun HomeScreen(
                 }
             }
 
-            // One card for everything about highlights: browse them, or go through the ones that are due.
-            val savedCount = highlightCount
-            if (browsing && savedCount > 0) item("highlights") {
-                androidx.compose.material3.Surface(
-                    onClick = nav.openHighlights, shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 12.dp, bottom = 4.dp),
-                ) {
-                    Row(Modifier.padding(start = 18.dp, end = 10.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.BorderColor, null, tint = MaterialTheme.colorScheme.tertiary)
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("Highlights", style = MaterialTheme.typography.titleSmall)
-                            Text("$savedCount saved", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        if (dueCount > 0) androidx.compose.material3.FilledTonalButton(
-                            onClick = nav.openReview, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
-                        ) { Text("Review $dueCount") }
-                    }
-                }
-            }
-
-            // The streak and this week, from every Obsi app on the phone.
-            if (browsing) item("stats") {
-                StatsCard(nav.openStats, Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 4.dp))
-            }
-
             // The search icon covers everything you saved. A box here is only for a long list of this one kind.
             val listSize = when {
                 showQueue -> queue.size
@@ -412,22 +386,12 @@ fun HomeScreen(
             // The card above already shows this video, so it is not repeated here.
             val pinnedRow = pinned.filter { it.meta.id != resumeAll.firstOrNull()?.meta?.id }
             if (browsing && pinnedRow.isNotEmpty()) {
-                item("pinned-label") { SectionHeader("Pinned", pinned.size) { page = "pinned" } }
-                // One video in a sideways row leaves half the screen empty, so it gets a whole line.
-                if (pinnedRow.size == 1) item("pinned") { VideoRow(pinnedRow.first(), onMoreVideo) { onOpen(pinnedRow.first().meta.id) } }
-                else item("pinned") {
-                    LazyRow(contentPadding = rowPad, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(pinnedRow.take(12), key = { "pn" + it.meta.id }) { v -> VideoCard(v, onMoreVideo, pinned = true) { onOpen(v.meta.id) } }
-                    }
-                }
+                item("pinned-label") { SectionHeader("Pinned", pinned.size, limit = 3) { page = "pinned" } }
+                items(pinnedRow.take(3), key = { "pn" + it.meta.id }) { v -> VideoRow(v, onMoreVideo) { onOpen(v.meta.id) } }
             }
             if (browsing && playlists.isNotEmpty()) {
-                item("pl-label") { SectionHeader("Playlists", playlists.size, always = true) { page = "playlists" } }
-                item("pl-row") {
-                    LazyRow(contentPadding = rowPad, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(playlists.take(12), key = { "pc" + it.id }) { p -> PlaylistCard(p, videos) { openPlaylist = p.id } }
-                    }
-                }
+                item("pl-label") { SectionHeader("Playlists", playlists.size, limit = 3) { page = "playlists" } }
+                items(playlists.take(3), key = { "pc" + it.id }) { p -> PlaylistLine(p, videos) { openPlaylist = p.id } }
             }
             if (showLibrary && !inPlaylist && page != null) {
                 val pageTitle = when (page) { "playlists" -> "Playlists"; "resume" -> "Pick up where you left off"; else -> "Pinned" }
@@ -454,6 +418,16 @@ fun HomeScreen(
 
             if (showLibrary && !inPlaylist && page == null) {
                 coursesSection(app, courseUi, query, onOpenCourse = nav.openCourse, onPlay = onOpen, onAdd = { addOpen = true }, onManage = nav.openLearnSettings)
+            }
+
+            // More: what you saved and how your week went. Review has its own place, so it is not repeated.
+            val savedCount = videos.sumOf { v -> v.highlights.count { it.text.isNotBlank() || it.note.isNotBlank() } }
+            if (browsing) item("more") {
+                Column(Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 16.dp)) {
+                    Text("More", Modifier.padding(start = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (savedCount > 0) ListRow("Highlights", icon = Icons.Rounded.BorderColor, value = glanceCount(savedCount), onClick = nav.openHighlights)
+                    StatsRow(nav.openStats)
+                }
             }
         }
         }
@@ -600,40 +574,47 @@ private fun PreviewCard(
 
 private val Color_scrim = androidx.compose.ui.graphics.Color(0xB3000000)
 
+/** One lesson in a list: its picture, its title, and one quiet line with what matters about it. */
 @Composable
 private fun VideoRow(v: SavedVideo, onMore: (String) -> Unit, onClick: () -> Unit) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val source = remember { MutableInteractionSource() }
-    val radius = pressedRadius(source, 22.dp, 8.dp)
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
-            .springPress(source, 0.98f)
-            .clip(RoundedCornerShape(26.dp))
-            .combinedClickable(source, null, onLongClick = {
+        Modifier.fillMaxWidth()
+            .combinedClickable(source, androidx.compose.material3.ripple(), onLongClick = {
                 haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onMore(v.meta.id)
             }, onClick = onClick)
-            .padding(4.dp),
+            .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        LessonArt(v.meta.id, Modifier.width(116.dp).aspectRatio(16 / 9f).clip(RoundedCornerShape(radius)), alpha = if (v.done) 0.5f else 1f)
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(v.meta.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-            Text(v.meta.author, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                if (v.highlights.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Icon(Icons.Rounded.BorderColor, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.tertiary)
-                    Text("${v.highlights.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
-                }
-                if (v.done) DoneBadge()
-                if (v.pinned) Icon(Icons.Rounded.PushPin, "Pinned", Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-                OfflineBadge(v.meta.id)
-                if (v.clippedAt > 0) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Icon(Icons.Rounded.Check, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-                    Text("Clipped", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                }
-            }
+        LessonArt(v.meta.id, Modifier.width(104.dp).aspectRatio(16 / 9f).clip(RoundedCornerShape(Radius.thumb)), alpha = if (v.done) 0.5f else 1f)
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+            Text(v.meta.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+            val facts = listOfNotNull(
+                v.meta.author.takeIf { it.isNotBlank() },
+                v.highlights.size.takeIf { it > 0 }?.let { if (it == 1) "1 highlight" else "$it highlights" },
+                "Done".takeIf { v.done },
+                "Clipped".takeIf { v.clippedAt > 0 },
+            )
+            if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OfflineBadge(v.meta.id)
         }
         MoreButton { onMore(v.meta.id) }
+    }
+}
+
+/** One playlist as a list row: its picture, its name, how many. */
+@Composable
+private fun PlaylistLine(p: Playlist, videos: List<SavedVideo>, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PlaylistThumb(p, videos, Modifier.width(104.dp))
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+            Text(p.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+            Text(if (p.videoIds.isEmpty()) "Empty" else videoCount(p.videoIds.size), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
@@ -698,56 +679,14 @@ private fun VideoCard(v: SavedVideo, onMore: (String) -> Unit, pinned: Boolean =
  * top of the page is left for the page's name.
  */
 @Composable
-private fun BottomTabs(ids: List<String>, selected: String, queueCount: Int, onSelect: (String) -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val bounds = remember(ids) { androidx.compose.runtime.mutableStateListOf(*Array(ids.size) { 0f to 0f }) }
-    val index = ids.indexOf(selected).coerceAtLeast(0)
-    val (x0, w0) = bounds.getOrElse(index) { 0f to 0f }
-    val x by androidx.compose.animation.core.animateFloatAsState(x0, androidx.compose.animation.core.spring(0.75f, 450f), label = "tabX")
-    val w by androidx.compose.animation.core.animateFloatAsState(w0, androidx.compose.animation.core.spring(0.75f, 450f), label = "tabW")
-    Surface(
-        modifier = Modifier.fillMaxWidth().height(60.dp),
-        shape = RoundedCornerShape(30.dp),
-        color = scheme.surfaceContainerHigh,
-        shadowElevation = 8.dp,
-    ) {
-        Box(Modifier.padding(5.dp)) {
-            if (w > 0f) Box(
-                Modifier.offset { androidx.compose.ui.unit.IntOffset(x.toInt(), 0) }
-                    .width(with(density) { w.toDp() }).fillMaxHeight()
-                    .clip(RoundedCornerShape(25.dp)).background(scheme.surfaceContainerHighest),
-            )
-            Row(Modifier.fillMaxSize()) {
-                ids.forEachIndexed { i, id ->
-                    val on = id == selected
-                    val tone by androidx.compose.animation.animateColorAsState(if (on) scheme.primary else scheme.onSurfaceVariant, label = "tabTone")
-                    val label = HomeTabs.getValue(id)
-                    Column(
-                        Modifier.weight(1f).fillMaxHeight()
-                            .onGloballyPositioned { c -> bounds[i] = c.positionInParent().x to c.size.width.toFloat() }
-                            .clip(RoundedCornerShape(25.dp))
-                            .clickable(role = androidx.compose.ui.semantics.Role.Tab, onClickLabel = label) { onSelect(id) },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Box {
-                            Icon(tabIcon(id), null, Modifier.size(24.dp), tint = tone)
-                            if (id == "queue" && queueCount > 0) Text(
-                                queueCount.toString(),
-                                Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-4).dp)
-                                    .clip(androidx.compose.foundation.shape.CircleShape).background(scheme.primary)
-                                    .padding(horizontal = 5.dp),
-                                style = MaterialTheme.typography.labelSmall, color = scheme.onPrimary,
-                            )
-                        }
-                        Text(label, style = MaterialTheme.typography.labelSmall, color = tone, maxLines = 1)
-                    }
-                }
-            }
-        }
-    }
-}
+private fun BottomTabs(ids: List<String>, selected: String, queueCount: Int, onSelect: (String) -> Unit) =
+    FloatingTabs(
+        ids.map { id ->
+            val n = if (id == "queue") queueCount else 0
+            TabItem(id, HomeTabs.getValue(id), tabIcon(id), n.takeIf { it > 0 }?.toString())
+        },
+        selected, onSelect,
+    )
 
 private fun tabIcon(id: String) = when (id) {
     "feed" -> Icons.Rounded.Subscriptions
@@ -768,23 +707,16 @@ private fun ContinueRow(v: SavedVideo, onMore: (String) -> Unit, onDone: (String
     val frac = v.fraction()
     val minutes = kotlin.math.ceil((total - v.positionSec).coerceAtLeast(0.0) / 60).toInt()
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).springPress(source, 0.98f)
-            .clip(RoundedCornerShape(20.dp))
-            .combinedClickable(source, null, onLongClick = {
+        Modifier.fillMaxWidth()
+            .combinedClickable(source, androidx.compose.material3.ripple(), onLongClick = {
                 haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onMore(v.meta.id)
             }, onClick = onClick)
-            .padding(4.dp),
+            .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.width(116.dp).aspectRatio(16 / 9f).clip(RoundedCornerShape(16.dp))) {
-            LessonArt(v.meta.id, Modifier.fillMaxSize())
-            // The line sits on the picture, like YouTube, so the row stays one clean shape.
-            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(androidx.compose.ui.graphics.Color(0x66FFFFFF))) {
-                Box(Modifier.fillMaxWidth(frac).height(3.dp).background(scheme.primary))
-            }
-        }
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(v.meta.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+        LessonArt(v.meta.id, Modifier.width(104.dp).aspectRatio(16 / 9f).clip(RoundedCornerShape(Radius.thumb)))
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+            Text(v.meta.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             Text(
                 listOf(
                     when {
@@ -796,11 +728,11 @@ private fun ContinueRow(v: SavedVideo, onMore: (String) -> Unit, onDone: (String
                     v.meta.author,
                 ).filter { it.isNotBlank() }.joinToString("  ·  "),
                 Modifier.padding(top = 2.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
             )
         }
-        // A tick in a circle, the same as a to-do list. Tapping the row plays.
-        IconButton(onClick = { onDone(v.meta.id) }) { Icon(Icons.Outlined.CheckCircle, "Mark as done", tint = scheme.onSurfaceVariant) }
+        // How far along, at a glance: a ring that fills. Hold the row to mark it done.
+        ValueRing("", frac, Modifier.padding(end = 12.dp), size = 24.dp, label = "${(frac * 100).toInt()}% done")
     }
 }
 
@@ -835,8 +767,8 @@ private fun SwipeDone(done: Boolean, onToggle: () -> Unit, content: @Composable 
 /** A section title with a See all button that opens that section on its own page. */
 @Composable
 private fun SectionHeader(title: String, count: Int, always: Boolean = false, limit: Int = 2, onSeeAll: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         // A row already shows two. See all earns its place only when there is more to see.
         if (always || count > limit) TextButton(onClick = onSeeAll) { Text("See all $count", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         else Spacer(Modifier.height(48.dp))

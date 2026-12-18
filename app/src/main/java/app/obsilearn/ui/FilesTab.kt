@@ -122,15 +122,15 @@ fun LazyListScope.filesTab(
         .sortedByDescending { (_, v) -> maxOf(v.playedAt, v.updatedAt) }.take(3) else emptyList()
     if (now.isNotEmpty()) {
         item("files-now-h") {
-            Text("Reading now", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp))
+            Text("Reading now", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp))
         }
         items(now, key = { "files-now-" + it.first.lessonId + it.first.uri }) { (f, v) -> FileRow(f, v, offline(f), onMore = { onMore(f) }) { onOpen(f) } }
     }
     shown.groupBy { it.course.id }.forEach { (cid, group) ->
         item("files-h-$cid") {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(group.first().course.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${group.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(group.first().course.title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${group.size}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         items(group, key = { "files-" + it.lessonId + it.uri }) { f -> FileRow(f, items[fileId(f.lessonId, f.uri)], offline(f), onMore = { onMore(f) }) { onOpen(f) } }
@@ -166,7 +166,7 @@ private fun FileRow(f: CourseFile, item: SavedVideo?, saved: Boolean, onMore: ()
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(scheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
-            Icon(fileIcon(f.ext), null, tint = scheme.primary)
+            Icon(fileIcon(f.ext), null, tint = scheme.onSurfaceVariant)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -174,18 +174,14 @@ private fun FileRow(f: CourseFile, item: SavedVideo?, saved: Boolean, onMore: ()
             val bits = buildList {
                 if (f.title != f.lessonTitle) add(f.lessonTitle)
                 add(f.ext.uppercase())
-                if (frac > 0.01f) add("${(frac * 100).toInt()}% read")
+                marks.takeIf { it > 0 }?.let { add(if (it == 1) "1 highlight" else "$it highlights") }
                 readTimes(item?.reads ?: 0).takeIf { it.isNotEmpty() }?.let(::add)
                 readWhen(item?.playedAt ?: 0L).takeIf { it.isNotEmpty() }?.let(::add)
             }
-            Text(bits.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (frac > 0.01f) LinearProgressIndicator(progress = { frac }, modifier = Modifier.padding(top = 4.dp).fillMaxWidth(0.5f).height(3.dp).clip(RoundedCornerShape(2.dp)), drawStopIndicator = {})
-        }
-        if (marks > 0) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 8.dp)) {
-            Icon(Icons.Rounded.BorderColor, null, Modifier.size(14.dp), tint = scheme.tertiary)
-            Spacer(Modifier.width(3.dp))
-            Text("$marks", style = MaterialTheme.typography.labelMedium, color = scheme.tertiary)
+            Text(bits.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (saved) Icon(Icons.Rounded.DownloadDone, "Saved for offline", Modifier.padding(start = 8.dp).size(16.dp), tint = scheme.onSurfaceVariant)
+        // How far you read, at a glance: a ring that fills.
+        if (frac > 0.01f) app.obsi.core.ui.ValueRing("", frac, Modifier.padding(start = 12.dp), size = 24.dp, label = "${(frac * 100).toInt()}% read")
     }
 }

@@ -62,6 +62,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.obsi.core.data.HttpWords
 import app.obsi.core.ui.BackRow
+import app.obsi.core.ui.CountBadge
+import app.obsi.core.ui.GroupLabel
+import app.obsi.core.ui.Radius
 import app.obsilearn.data.SourceErrors
 import app.obsilearn.ObsiLearnApp
 import app.obsilearn.data.Course
@@ -179,17 +182,13 @@ fun LazyListScope.podcastsTab(
         .take(8)
     if (latest.isNotEmpty()) {
         item("pod-new-head") {
-            Text("New episodes", Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.titleMedium)
+            GroupLabel("New episodes", Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
         }
         items(latest, key = { "pn" + it.second.id }) { (s, e) -> EpisodeRow(e, s, byId[e.id], showName = true, onMore = { onMore(e.id) }) { onPlay(e.id) } }
     }
     item("pod-shows-head") {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Shows", style = MaterialTheme.typography.titleMedium)
-                if (shows.any { it.source.id in checking }) Text("Looking for new episodes…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            TextButton(onClick = onAdd) { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Add") }
+        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 16.dp)) {
+            GroupLabel(if (shows.any { it.source.id in checking }) "Shows \u00b7 looking for new episodes" else "Shows", trailing = "Add", onTrailing = onAdd)
         }
     }
     items(shows, key = { "ps" + it.course.id }) { s ->
@@ -201,12 +200,11 @@ fun LazyListScope.podcastsTab(
             Cover(s.course.cover, 56)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text(s.course.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(
-                    listOfNotNull("${s.episodes.size} episodes", if (new > 0) "$new new" else null).joinToString("  ·  "),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Text(s.course.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text("${s.episodes.size} episodes", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            // New episodes are the one thing a show row needs you for: a count at the right.
+            if (new > 0) CountBadge(new)
         }
     }
 }
@@ -214,7 +212,7 @@ fun LazyListScope.podcastsTab(
 @Composable
 private fun Cover(url: String, size: Int) {
     val scheme = MaterialTheme.colorScheme
-    Box(Modifier.size(size.dp).clip(RoundedCornerShape(12.dp)).background(scheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(size.dp).clip(RoundedCornerShape(Radius.thumb)).background(scheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
         if (url.isNotBlank()) AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else Icon(Icons.Rounded.Podcasts, null, tint = scheme.onSurfaceVariant)
     }
@@ -273,7 +271,7 @@ private fun EpisodeRow(e: Lesson, show: Show, v: SavedVideo?, showName: Boolean,
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                e.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                e.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 color = if (done) scheme.onSurfaceVariant else scheme.onSurface,
             )
             val bits = listOfNotNull(
@@ -288,7 +286,7 @@ private fun EpisodeRow(e: Lesson, show: Show, v: SavedVideo?, showName: Boolean,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (done) { Icon(Icons.Rounded.CheckCircle, null, Modifier.size(14.dp), tint = scheme.primary); Spacer(Modifier.width(4.dp)) }
-                Text(bits.joinToString("  ·  "), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(bits.joinToString("  ·  "), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 if (e.subs.isNotBlank()) {
                     Spacer(Modifier.width(6.dp))
                     Icon(Icons.Rounded.Subtitles, "Has a transcript", Modifier.size(14.dp), tint = scheme.onSurfaceVariant)

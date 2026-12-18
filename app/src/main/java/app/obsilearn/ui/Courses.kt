@@ -53,6 +53,9 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VerticalAlignTop
 import app.obsi.core.data.Omni
 import app.obsi.core.ui.BackRow
+import app.obsi.core.ui.ValueRing
+import app.obsi.core.ui.EmptyState
+import app.obsi.core.ui.Radius
 import app.obsi.core.ui.DrawerMenu
 import app.obsi.core.ui.MenuItem
 import androidx.compose.material3.FilledTonalButton
@@ -192,7 +195,7 @@ fun LazyListScope.coursesSection(
             val n = if (searching) inHere.size else courses.size
             Text(
                 if (here.isNotEmpty()) "" else when (n) { 0 -> ""; 1 -> "1 course"; else -> "$n courses" },
-                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
             )
             if (courses.size > 1) SortButton(ui.sort) { s -> app.learn.update { it.copy(courseSort = s) } }
             IconButton(onClick = onManage) { Icon(Icons.Rounded.Tune, "Sources, transcripts and vault notes") }
@@ -269,81 +272,66 @@ private fun FoldRow(title: String, count: Int, open: Boolean, onToggle: () -> Un
         Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("$title · $count", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("$title · $count", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (open) "Fold" else "Unfold", tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
+/** A folder of courses as a list row: how many inside, and a ring with how far you are through them. */
 @Composable
 private fun FolderCard(name: String, count: Int, fraction: Float, onOpen: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    Surface(
-        onClick = onOpen, shape = RoundedCornerShape(22.dp), color = scheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(start = 20.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)).background(scheme.secondaryContainer), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Folder, null, tint = scheme.onSecondaryContainer)
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(
-                    (if (count == 1) "1 course" else "$count courses") + " · ${(fraction * 100).toInt()}%",
-                    style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
-                )
-            }
+        Box(Modifier.size(56.dp).clip(RoundedCornerShape(Radius.thumb)).background(scheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.Folder, null, tint = scheme.onSurfaceVariant)
         }
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+            Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (count == 1) "1 course" else "$count courses", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+        }
+        ValueRing("${(fraction * 100).toInt()}", fraction, size = 36.dp, label = "${(fraction * 100).toInt()}% done")
     }
 }
 
 @Composable
 private fun NoCourses(onAdd: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-    ) {
-        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(Icons.Rounded.School, null, Modifier.size(36.dp), tint = MaterialTheme.colorScheme.primary)
-            Text("Add your first course", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "Pick where your courses are: a folder on this phone, an SD card or USB stick, Google Drive, a NAS, a PC, or a link.",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            FilledTonalButton(onClick = onAdd) { Text("Add a course") }
-        }
-    }
+    EmptyState(
+        Icons.Rounded.School, "Add your first course",
+        "A folder on this phone, an SD card or USB stick, Google Drive, a NAS, a PC, or a link.",
+        action = "Add a course", onAction = onAdd,
+    )
 }
 
+/**
+ * One course as a list row: its cover, its name, how many lessons you did and what is next, and a ring with
+ * how far you are. A tap opens it; Pick up where you left off, above, is the one-tap way back in.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun CourseCard(app: ObsiLearnApp, c: Course, p: CourseProgress, onOpen: () -> Unit, onHold: () -> Unit, onPlay: (String) -> Unit) {
+private fun CourseCard(app: ObsiLearnApp, c: Course, p: CourseProgress, onOpen: () -> Unit, onHold: () -> Unit, @Suppress("UNUSED_PARAMETER") onPlay: (String) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    Surface(
-        shape = RoundedCornerShape(22.dp), color = scheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(22.dp))
-            .combinedClickable(onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onHold() }, onClick = onOpen),
+    Row(
+        Modifier.fillMaxWidth()
+            .combinedClickable(onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onHold() }, onClick = onOpen)
+            .padding(start = 20.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            CourseCover(app, c, Modifier.size(76.dp).clip(RoundedCornerShape(16.dp)))
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(c.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(
-                    if (p.total == 0) "No lessons" else "${p.done} of ${p.total} lessons · ${p.percent}%",
-                    style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
-                )
-                LinearProgressIndicator(progress = { p.fraction }, modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape), drawStopIndicator = {})
-                p.next?.let { n -> Text("Next: " + n.title, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = scheme.onSurfaceVariant) }
-            }
-            p.next?.let { n ->
-                Spacer(Modifier.width(8.dp))
-                Surface(onClick = { onPlay(n.id) }, shape = CircleShape, color = scheme.primary, modifier = Modifier.size(44.dp)) {
-                    Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.PlayArrow, "Go on with ${n.title}", tint = scheme.onPrimary) }
-                }
-            }
+        CourseCover(app, c, Modifier.size(56.dp).clip(RoundedCornerShape(Radius.thumb)))
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+            Text(c.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                listOfNotNull(
+                    if (p.total == 0) "No lessons" else "${p.done} of ${p.total} lessons",
+                    p.next?.let { "Next: " + it.title },
+                ).joinToString("  ·  "),
+                style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
         }
+        if (p.total > 0) ValueRing("${p.percent}", p.fraction, size = 36.dp, label = "${p.percent}% done")
     }
 }
 
