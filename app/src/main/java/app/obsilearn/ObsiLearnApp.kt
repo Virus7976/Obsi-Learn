@@ -31,7 +31,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp {
+class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.core.widget.WidgetPlayerApp {
     override lateinit var settings: SettingsStore
         private set
     lateinit var library: Library
@@ -817,6 +817,9 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp {
     override val playerAppName = "ObsiLearn"
 
     override val lockHost by lazy { app.obsilearn.ui.AppLockHost(this) }
+
+    /** The "Now playing" home-screen widget drives the shared player. */
+    override val widgetPlayer by lazy { app.obsi.core.widget.MediaWidgetPlayer(this) }
 
     override fun nowPlayingIntent(context: android.content.Context): android.content.Intent =
         android.content.Intent(context, MainActivity::class.java)
