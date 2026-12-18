@@ -1,5 +1,7 @@
 package app.obsilearn
 
+import app.obsi.core.widget.WidgetActions
+
 import app.obsi.core.*
 import app.obsi.core.data.*
 import app.obsi.core.obsidian.*
@@ -32,6 +34,7 @@ class MainActivity : ComponentActivity() {
         // Opened only to pass a link on: step out of the way.
         if (routedAway) { finish(); return }
         openFrom(intent)
+        WidgetActions.take(intent)
         if (intent?.getBooleanExtra(ReviewReminder.EXTRA_REVIEW, false) == true) app.openReview.value = true
         if (intent?.getBooleanExtra(EXTRA_NOW_PLAYING, false) == true) app.openNowPlaying.value = true
         intent?.getStringExtra(SaveAsk.EXTRA_SAVE)?.let { app.askSave.value = it }
@@ -74,6 +77,7 @@ class MainActivity : ComponentActivity() {
         intent.getStringExtra(SaveAsk.EXTRA_SAVE)?.let { (application as ObsiLearnApp).askSave.value = it }
         linkFrom(intent)?.let { incoming = it }
         openFrom(intent)
+        WidgetActions.take(intent)
     }
 
     companion object {

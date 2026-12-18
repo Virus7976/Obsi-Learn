@@ -1,5 +1,7 @@
 package app.obsilearn.ui
 
+import app.obsi.core.widget.WidgetActions
+
 import app.obsi.core.speech.ReadAloud
 import app.obsi.core.ui.rememberOtherHits
 import app.obsi.core.ui.rememberOthersDue
@@ -170,6 +172,17 @@ fun HomeScreen(
     } + othersDue
 
     LaunchedEffect(incoming) { if (incoming != null) onConsumed() }
+
+    // The Continue widget's Add and Search buttons.
+    val widgetAsk by WidgetActions.asked.collectAsState()
+    LaunchedEffect(widgetAsk) {
+        when (widgetAsk) {
+            WidgetActions.ADD -> addOpen = true
+            WidgetActions.SEARCH -> searchOpen = true
+            else -> return@LaunchedEffect
+        }
+        WidgetActions.asked.value = null
+    }
 
     // The Files tab took the place of Up next: a course has its own order, so a hand-made queue had little to do.
     val visibleTabs = settings.homeTabs.map { if (it == "queue") "files" else it }.distinct().filter { it in HomeTabs.keys }.ifEmpty { listOf("library") }
