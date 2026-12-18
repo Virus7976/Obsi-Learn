@@ -92,6 +92,8 @@ data class Course(
     val hidden: Boolean = false,
     /** Your own order on the courses page. Lower comes first. */
     val order: Int = 0,
+    /** The folder you put it in on the courses page, like "Design/Type". Blank: at the top. */
+    val folder: String = "",
 ) {
     val lessons: List<Lesson> get() = modules.flatMap { it.lessons }
     val size: Long get() = lessons.sumOf { it.size }

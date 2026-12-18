@@ -16,7 +16,7 @@ import app.obsi.core.player.SongNotes as SharedSongNotes
  * obsi-core; the part under it, making a transcript, is ObsiLearn's own.
  */
 @Composable
-fun SongNotes(video: SavedVideo, failure: String?, now: () -> Double, onSeek: (Double) -> Unit, onRetry: () -> Unit) {
+fun SongNotes(video: SavedVideo, failure: String?, now: () -> Double, onSeek: (Double) -> Unit, onRetry: () -> Unit, onDeleted: ((app.obsi.core.data.Highlight) -> Unit)? = null) {
     val app = LocalApp.current
     val settings by app.settings.state.collectAsState()
     SharedSongNotes(
@@ -27,6 +27,7 @@ fun SongNotes(video: SavedVideo, failure: String?, now: () -> Double, onSeek: (D
         now = now,
         onSeek = onSeek,
         edit = { change -> app.library.edit(video.meta.id) { it.copy(highlights = change(it.highlights)) } },
+        onDeleted = onDeleted,
     ) {
         val working by app.transcriber.progress.collectAsState()
         val p = working[video.meta.id]

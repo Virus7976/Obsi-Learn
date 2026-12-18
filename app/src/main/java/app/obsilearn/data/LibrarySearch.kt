@@ -8,7 +8,7 @@ import app.obsi.core.update.*
 import app.obsi.core.link.*
 import app.obsi.core.share.*
 
-enum class HitKind { Video, Highlight, Text, Playlist }
+enum class HitKind { Video, Highlight, Text, Playlist, Course, File }
 
 /**
  * One row in the library search. A highlight hit carries the video it is in and the second it starts at,
@@ -28,7 +28,12 @@ data class Hit(
     /** Playlist id or channel address. */
     val ref: String = "",
     val color: Int = 0,
+    /** A file's type, like "pdf", for a [HitKind.File]. */
+    val ext: String = "",
 )
+
+/** Something with a name to find: a course, or a course's file. */
+data class Named(val id: String, val title: String, val subtitle: String = "", val ref: String = "", val ext: String = "")
 
 /**
  * Search over everything you saved, in the spirit of Obsidian's Omnisearch.
@@ -63,10 +68,14 @@ object LibrarySearch {
                 val inTitle = Omni.fuzzy(v.meta.title, tk)
                 val inAuthor = Omni.fuzzy(v.meta.author, tk)
                 val inTag = v.tags.any { it.contains(tk, true) } || v.category.contains(tk, true)
+                // Letters spread over a title ("photo" in "Paul Conti: How to") count for less than the
+                // word itself in the course name, so the lessons of "Photography" come first.
+                val titleScore = inTitle?.let { if (v.meta.title.contains(tk, ignoreCase = true)) it.score * 3 else it.score * 1.2 } ?: -1.0
+                val authorScore = inAuthor?.let { it.score * 1.5 } ?: -1.0
                 val best = when {
                     tagsOnly -> if (inTag) 120.0 else -1.0
-                    inTitle != null -> { if (tokens.size == 1) at = inTitle.at; inTitle.score * 3 }
-                    inAuthor != null -> inAuthor.score * 1.5
+                    inTitle != null && titleScore >= authorScore -> { if (tokens.size == 1) at = inTitle.at; titleScore }
+                    inAuthor != null -> authorScore
                     inTag -> 90.0
                     else -> -1.0
                 }
@@ -133,6 +142,26 @@ object LibrarySearch {
 
 
         return out.sortedWith(compareByDescending<Hit> { it.score }.thenBy { it.title.lowercase() }).take(limit)
+    }
+
+    /**
+     * Courses and course files whose name has every word typed, letters skipped forgiven. A course ranks
+     * above its own lessons, which all carry its name.
+     */
+    fun named(raw: String, things: List<Named>, kind: HitKind, limit: Int = 20): List<Hit> {
+        val q = raw.trim()
+        if (q.isEmpty() || q.startsWith("#")) return emptyList()
+        val tokens = q.split(' ', '\t', '\n').filter { it.isNotEmpty() }
+        return things.mapNotNull { n ->
+            var total = 0.0
+            var at: List<Int> = emptyList()
+            for (tk in tokens) {
+                val f = Omni.fuzzy(n.title, tk) ?: return@mapNotNull null
+                if (tokens.size == 1) at = f.at
+                total += f.score * (if (kind == HitKind.Course) 3.2 else 2.0)
+            }
+            Hit(kind, n.title, n.subtitle, at, score = total, videoId = n.id, ref = n.ref, ext = n.ext)
+        }.sortedByDescending { it.score }.take(limit)
     }
 
     private fun count(text: String, token: String): Int {

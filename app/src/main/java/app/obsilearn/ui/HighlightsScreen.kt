@@ -22,14 +22,15 @@ fun HighlightsScreen(onBack: () -> Unit) {
         videos = sources,
         place = { src, h -> app.placeOf(src.id, h.startSec) },
         onOpen = { id, h ->
-            app.library.edit(id) { it.copy(positionSec = h.startSec) }
+            // A file keeps your place: the jump to the highlight is made by pendingSeek, so it is not moved here.
+            if (app.library.get(id)?.meta?.isFile != true) app.library.edit(id) { it.copy(positionSec = h.startSec) }
             if (app.player.state.value.videoId == id) app.player.seekTo(h.startSec)
             app.pendingSeek.value = id to h.startSec
             nav.openVideo(id)
         },
         onRemove = { id, h -> app.library.edit(id) { v -> v.copy(highlights = v.highlights.filterNot { it.id == h.id }) } },
         onRestore = { id, h -> app.library.edit(id) { v -> v.copy(highlights = v.highlights + h) } },
-        emptyHint = "Hold a word in a transcript to highlight it. Everything you highlight or note shows up here.",
+        emptyHint = "Hold a word in a lesson or a file to highlight it. Everything you highlight or note shows up here.",
         canExport = true,
         // The text laid out as the reader lays it out, so the highlight's words are found in it: the transcript
         // for a lesson, the file's text for a file.

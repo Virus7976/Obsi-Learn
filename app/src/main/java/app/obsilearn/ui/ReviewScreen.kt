@@ -19,7 +19,8 @@ fun ReviewScreen(onBack: () -> Unit) {
         itemTitle = { it.meta.title },
         place = { app.placeOf(it.item.meta.id, it.highlight.startSec) },
         onOpen = { e ->
-            app.library.edit(e.itemId) { it.copy(positionSec = e.highlight.startSec) }
+            // A file keeps your place: the jump to the highlight is made by pendingSeek.
+            if (app.library.get(e.itemId)?.meta?.isFile != true) app.library.edit(e.itemId) { it.copy(positionSec = e.highlight.startSec) }
             if (app.player.state.value.videoId == e.itemId) app.player.seekTo(e.highlight.startSec)
             app.pendingSeek.value = e.itemId to e.highlight.startSec
             nav.openVideo(e.itemId)

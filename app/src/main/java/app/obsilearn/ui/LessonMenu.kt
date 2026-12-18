@@ -69,6 +69,8 @@ internal fun ColumnScope.LessonMenuItems(
     /** Opens speed, sleep timer and loop. */
     onPlayback: () -> Unit,
     openFile: (uri: String, title: String, ext: String) -> Unit,
+    /** Quick buttons that show as rows when they are not picked for the top. */
+    always: List<String> = emptyList(),
 ) {
     val app = LocalApp.current
     val scheme = MaterialTheme.colorScheme
@@ -78,10 +80,19 @@ internal fun ColumnScope.LessonMenuItems(
     val failed by app.transcriber.failed.collectAsState()
     val saved by app.offline.saved.collectAsState()
     val saving by app.offline.progress.collectAsState()
+    val savedBytes by app.offline.bytes.collectAsState()
+    val saveFailed by app.offline.failed.collectAsState()
     val aiOn by Ai.usable.collectAsState()
     val job = working[videoId]
     val offMode = saved[videoId]
     val saveAt = saving[videoId]
+    // The full size is not always known. Then the menu says how much is saved so far.
+    val mbSoFar = savedBytes[videoId]?.let { (it / 1_048_576).toInt() }
+    fun savingText(at: Float) = when {
+        at >= 0 -> "Saving, ${(at * 100).toInt()}%"
+        mbSoFar != null -> "Saving, $mbSoFar MB"
+        else -> "Waiting to save"
+    }
     val files = remember(lesson) {
         buildList {
             if (lesson != null && lesson.page.isNotBlank()) add(Triple(lesson.page, "Lesson page", "html"))
@@ -112,9 +123,13 @@ internal fun ColumnScope.LessonMenuItems(
         },
         MenuPage("offline", "Offline") {
             if (saveAt != null) {
-                Working(if (saveAt < 0) "Waiting to save." else "Saving, ${(saveAt * 100).toInt()}%.", saveAt)
+                Working(savingText(saveAt) + ".", saveAt)
                 MenuItem(text = { Text("Stop") }, leadingIcon = { Icon(Icons.Rounded.Close, null) }, onClick = { app.offline.cancel(videoId) })
             } else {
+                // Why the last save did not work, above the choices to try again.
+                saveFailed[videoId]?.let {
+                    Text("Last save did not work. $it", Modifier.padding(horizontal = 16.dp, vertical = 6.dp).width(260.dp), style = MaterialTheme.typography.bodySmall, color = scheme.error)
+                }
                 if (offMode != "video") MenuActionRow(
                     if (lesson?.kind == "video") "Save the video" else "Save it", "Plays with no internet.", Icons.Rounded.Movie,
                 ) { close(); app.offline.saveAll(listOf(videoId), false) }
@@ -148,7 +163,7 @@ internal fun ColumnScope.LessonMenuItems(
         },
     )
 
-    ActionMenu(quick, learn.quick, onPicked = { keys -> app.learn.update { it.copy(quick = keys) } }, pages = pages) { open ->
+    ActionMenu(quick, learn.quick, onPicked = { keys -> app.learn.update { it.copy(quick = keys) } }, pages = pages, always = always) { open ->
         MenuItem(
             text = { Text("Mark as done") },
             leadingIcon = { Icon(Icons.Rounded.TaskAlt, null) },
@@ -171,7 +186,8 @@ internal fun ColumnScope.LessonMenuItems(
             MenuGroupRow(
                 "Offline", Icons.Rounded.Download,
                 when {
-                    saveAt != null -> if (saveAt < 0) "Waiting to save" else "Saving, ${(saveAt * 100).toInt()}%"
+                    saveAt != null -> savingText(saveAt)
+                    saveFailed[videoId] != null && offMode == null -> "Last save did not work"
                     offMode == "audio" -> "Sound saved on the phone"
                     offMode != null -> "Saved on the phone"
                     else -> "Not saved"

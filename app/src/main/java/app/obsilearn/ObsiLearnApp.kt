@@ -229,7 +229,8 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
             appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                 val s = settings.value
                 val folder = notesFolder()
-                gone.forEach { c -> app.obsi.core.obsidian.ObsiFolder.trash(this@ObsiLearnApp, s, folder, app.obsilearn.data.ProgressNotes.fileName(c) + ".md") }
+                val names = app.obsilearn.data.ProgressNotes.names(courses.courses + gone)
+                gone.forEach { c -> app.obsi.core.obsidian.ObsiFolder.trash(this@ObsiLearnApp, s, folder, (names[c.id] ?: app.obsilearn.data.ProgressNotes.fileName(c)) + ".md") }
             }
         }
         moveOldTranscriptKey()
@@ -287,6 +288,10 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
             override fun onStart(owner: androidx.lifecycle.LifecycleOwner) = player.setSeen(true)
             override fun onStop(owner: androidx.lifecycle.LifecycleOwner) { player.setSeen(false); player.savePosition() }
         })
+        // Opening the app reads again, quietly, each source last read over six hours ago that the phone can reach now.
+        androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
+            override fun onStart(owner: androidx.lifecycle.LifecycleOwner) { refreshStale() }
+        })
         // Save by itself at the first highlight, and keep clipped notes up to date. See NoteKeeper.
         app.obsi.core.data.NoteKeeper.watch(
             appScope,
@@ -296,6 +301,12 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
             first = { id -> autoClip(id) },
         )
         player.onPosition = { id, sec -> library.edit(id) { it.copy(positionSec = sec, playedAt = System.currentTimeMillis()) } }
+        // Each course keeps its own speed: set it once, and every lesson of that course plays at it.
+        player.speedFor = { id -> courses.find(id)?.first?.id?.let { learn.value.speeds[it] } }
+        player.onSpeed = { id, speed ->
+            val cid = courses.find(id)?.first?.id
+            if (cid != null && learn.value.speeds[cid] != speed) learn.update { it.copy(speeds = it.speeds + (cid to speed)) }
+        }
         // The reminder alarm follows the settings.
         appScope.launch {
             settings.state.map { it.reviewReminder to it.reviewHour }.distinctUntilChanged().collect { (on, hour) ->
@@ -429,7 +440,10 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
                 .collect { (videos, playing, l) ->
                     if (!l.progressNotes) return@collect
                     val byId = videos.associateBy { it.meta.id }
-                    for (c in courses.courses) {
+                    val all = courses.courses
+                    // Listed once for the whole pass, and only when some note needs writing.
+                    val notes by lazy { app.obsilearn.data.ProgressNotes.folder(this@ObsiLearnApp, settings.value, notesFolder(), true, all) }
+                    for (c in all) {
                         val sig = c.lessons.joinToString(",") { les ->
                             val v = byId[les.id]
                             (if (v?.done == true) "x" else "") + ((v?.positionSec ?: 0.0) / 10).toInt() + "/" + (v?.highlights?.size ?: 0)
@@ -438,7 +452,7 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
                         // While it plays, only a lesson that just got done is worth a write.
                         val before = written[c.id]
                         if (playing && before != null && before.count { it == 'x' } == sig.count { it == 'x' }) continue
-                        if (app.obsilearn.data.ProgressNotes.write(this@ObsiLearnApp, settings.value, notesFolder(), c, byId, rounds.of(c.id))) written[c.id] = sig
+                        if (notes?.write(c, byId, rounds.of(c.id)) == true) written[c.id] = sig
                     }
                 }
         }
@@ -449,29 +463,35 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
         if (!learn.value.progressNotes) return
         appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             val byId = library.videos.value.associateBy { it.meta.id }
-            for (c in courses.courses) {
-                val text = app.obsilearn.data.ProgressNotes.read(this@ObsiLearnApp, settings.value, notesFolder(), c) ?: continue
+            val all = courses.courses
+            val notes = app.obsilearn.data.ProgressNotes.folder(this@ObsiLearnApp, settings.value, notesFolder(), false, all) ?: return@launch
+            // Every change of the pass, written to the library at once.
+            val edits = HashMap<String, (app.obsilearn.data.SavedVideo) -> app.obsilearn.data.SavedVideo>()
+            for (c in all) {
+                val text = notes.read(c) ?: continue
                 // Rounds: an older note's ticks belong to a round that is over. A newer one means another phone started again.
                 val noteRound = app.obsilearn.data.ProgressNotes.round(text)
                 val here = rounds.of(c.id).current
                 if (noteRound < here) continue
                 if (noteRound > here) {
                     rounds.catchUp(c.id, noteRound, c.lessons.count { byId[it.id]?.done == true }, c.lessons.size)
-                    c.lessons.forEach { les -> library.edit(les.id) { it.copy(doneAt = 0L, positionSec = 0.0) } }
+                    c.lessons.forEach { les -> edits[les.id] = { it.copy(doneAt = 0L, positionSec = 0.0) } }
                     continue
                 }
                 val changes = app.obsilearn.data.ProgressNotes.merge(app.obsilearn.data.ProgressNotes.parse(text), byId)
                 for ((id, m) in changes) {
                     // The lesson playing now keeps its own place.
                     if (player.state.value.videoId == id && player.state.value.playing) continue
-                    library.edit(id) { v ->
+                    edits[id] = { v ->
                         v.copy(
-                            doneAt = if (m.done && !v.done) System.currentTimeMillis() else v.doneAt,
+                            doneAt = if (!m.done) 0L else if (v.done) v.doneAt else m.changed.takeIf { it > 0 } ?: System.currentTimeMillis(),
+                            doneChangedAt = if (m.done != v.done) m.changed else v.doneChangedAt,
                             positionSec = m.pos, playedAt = m.at,
                         )
                     }
                 }
             }
+            library.editEach(edits)
         }
     }
 
@@ -496,19 +516,23 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
         // A file saved for offline is used first, so a lesson's files open with no network.
         java.io.File(offline.filesDir, f.name).takeIf { it.length() > 0 }?.let { return it }
         if (uri.startsWith("file:")) return java.io.File(android.net.Uri.parse(uri).path.orEmpty())
-        if (!f.exists() || f.length() == 0L) {
-            val input = if (uri.startsWith("content:")) contentResolver.openInputStream(android.net.Uri.parse(uri)) ?: error("The file is gone.")
-            else courses.open(sourceId, uri)
-            val tmp = java.io.File(dir, f.name + ".part")
-            try {
-                input.use { i -> tmp.outputStream().use { o -> i.copyTo(o) } }
-                app.obsilearn.data.FileCache.move(tmp, f)
-            } finally { tmp.delete() }
-            // The cache stays under its size: the files opened longest ago go.
-            app.obsilearn.data.FileCache.trim(dir, keep = f)
-        } else f.setLastModified(System.currentTimeMillis())
+        // One fetch of a file at a time: reading a course for search and opening its file share the part file.
+        synchronized(fetching.computeIfAbsent(f.name) { Any() }) {
+            if (!f.exists() || f.length() == 0L) {
+                val input = if (uri.startsWith("content:")) contentResolver.openInputStream(android.net.Uri.parse(uri)) ?: error("The file is gone.")
+                else courses.open(sourceId, uri)
+                val tmp = java.io.File(dir, f.name + ".part")
+                try {
+                    input.use { i -> tmp.outputStream().use { o -> i.copyTo(o) } }
+                    app.obsilearn.data.FileCache.move(tmp, f)
+                } finally { tmp.delete() }
+                // The cache stays under its size: the files opened longest ago go.
+                app.obsilearn.data.FileCache.trim(dir, keep = f)
+            } else f.setLastModified(System.currentTimeMillis())
+        }
         return f
     }
+    private val fetching = java.util.concurrent.ConcurrentHashMap<String, Any>()
 
     /** Opens a file in the app that shows it best: a PDF reader, a browser for a page, Office for slides. */
     fun openExternally(context: android.content.Context, uri: android.net.Uri) {
@@ -631,6 +655,18 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
         return if (i < 0) null else all.getOrNull(i + 1)
     }
 
+    /** The lesson before this one in its course, or null at the start. */
+    fun prevLesson(id: String): app.obsilearn.data.Lesson? {
+        val c = courses.find(id)?.first ?: return null
+        return app.obsilearn.data.LessonSteps.step(c.lessons, id, -1) { it.id }
+    }
+
+    /** What plays by itself after [id]: the next lesson in the course you have not done. */
+    private fun nextToPlay(id: String): app.obsilearn.data.Lesson? {
+        val c = courses.find(id)?.first ?: return null
+        return app.obsilearn.data.CourseLists.nextNotDone(c.lessons, id) { library.get(it)?.done == true }
+    }
+
     /** A reading lesson that is next after the lesson that just ended. The lesson screen offers to open it. */
     val nextReading = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
 
@@ -643,20 +679,23 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
         }
         if (queued.isNotEmpty()) return null
         if (!learn.value.autoNext) return null
-        val n = nextLesson(current) ?: return null
+        val n = nextToPlay(current) ?: return null
         if (n.media.isBlank()) return null
         val v = library.get(n.id) ?: return null
-        return PlayerHost.Upcoming(n.id, v.meta.title, v.meta.author, v.positionSec.takeIf { !v.done } ?: 0.0)
+        return PlayerHost.Upcoming(n.id, v.meta.title, v.meta.author, v.resumeSec.takeIf { !v.done } ?: 0.0)
     }
 
     private fun playNextInCourse(endedId: String) {
         if (!learn.value.autoNext) return
-        val n = nextLesson(endedId) ?: return
+        val n = nextToPlay(endedId) ?: return
         if (n.media.isBlank()) { nextReading.value = n.id; return }
         val v = library.get(n.id) ?: return
-        player.load(n.id, v.meta.title, v.meta.author, v.positionSec.takeIf { !v.done } ?: 0.0, force = true)
+        player.load(n.id, v.meta.title, v.meta.author, v.resumeSec.takeIf { !v.done } ?: 0.0, force = true)
         advanced.tryEmit(n.id)
     }
+
+    /** Goes up when a course picture was fetched, so the cards look again. */
+    val coverStamp = kotlinx.coroutines.flow.MutableStateFlow(0)
 
     /** The picture for a course card. Pictures that need a login are fetched once and kept. */
     fun coverModel(c: app.obsilearn.data.Course): Any? {
@@ -671,8 +710,8 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
             runCatching {
                 f.parentFile?.mkdirs()
                 courses.open(c.sourceId, c.cover).use { i -> f.outputStream().use { o -> i.copyTo(o) } }
-                // Tell the cards to look again.
-                courses.editCourse(c.id) { it.copy(scannedAt = it.scannedAt + 1) }
+                // Tell the cards to look again. Not by changing the course: that would write every course and sync every lesson.
+                coverStamp.value = coverStamp.value + 1
             }.onFailure { f.delete() }
         }
         return null
@@ -714,6 +753,35 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
             }
             android.net.Uri.fromFile(to).toString()
         }.getOrDefault(link)
+    }
+
+    /** Sources read again quietly this run of the app, so opening it twice does not read them twice. */
+    private val quietlyRead = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** Reads again, in the background and four at a time, each source that is stale and reachable. Errors show on Sources. */
+    fun refreshStale() {
+        val now = System.currentTimeMillis()
+        val net = runCatching { SourceErrors.network?.invoke() }.getOrNull()
+        val stale = app.obsilearn.data.SourceRules.stale(courses.state.value.sources, { s -> maxOf(courses.lastRead(s.id), quietlyRead[s.id] ?: 0L) }, now, net)
+            .filter { it.id !in courses.scanning.value }
+        if (stale.isEmpty()) return
+        stale.forEach { quietlyRead[it.id] = now }
+        val ids = stale.mapTo(HashSet()) { it.id }
+        appScope.launch { courses.scanAll(skip = { it.id !in ids }) }
+    }
+
+    @Volatile private var feedsReadAt = 0L
+
+    /** New episodes for every show, at most every ten minutes, in the app's own scope so leaving the tab does not stop it. */
+    fun refreshFeeds(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && now - feedsReadAt < 10 * 60_000L) return
+        feedsReadAt = now
+        appScope.launch {
+            val failed = courses.scanAll(skip = { it.kind != "feed" })
+            // All failed (no network): try again next time the tab opens.
+            if (failed.isNotEmpty() && failed.size == courses.state.value.sources.count { it.kind == "feed" }) feedsReadAt = 0L
+        }
     }
 
     /** Reads a source again and tells you how it went. */
@@ -767,6 +835,10 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
         if (!was.done) app.obsi.core.data.Activity.log(this).finished()
         val now = System.currentTimeMillis()
         library.edit(id) { it.copy(reads = it.reads + 1, doneAt = if (it.done) it.doneAt else now) }
+        // The main file of a reading lesson read to the end: the lesson is read too, so the course moves on.
+        courses.find(was.meta.parent)?.third
+            ?.takeIf { it.media.isBlank() && was.meta.file.isNotBlank() && app.obsilearn.data.mainFileOf(it) == was.meta.file }
+            ?.let { l -> if (library.get(l.id)?.done != true) { setDone(l.id, true); finished(l.id) } }
     }
 
     /** Starts the course again: every lesson not done and back at the start. The round before is kept. */

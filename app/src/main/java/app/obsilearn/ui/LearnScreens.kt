@@ -84,12 +84,8 @@ fun VaultNotesScreen(onBack: () -> Unit) {
             "One note per course, nothing more. Transcripts stay in the app. Highlights go to your vault only when you save them.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        SwitchLine("Go on to the next lesson", "When a lesson ends, the next one starts. A reading lesson waits for you to open it.", l.autoNext) { v -> app.learn.update { it.copy(autoNext = v) } }
         SwitchLine("Course notes", "Keep each course's progress in your vault, so it syncs.", l.progressNotes) { v -> app.learn.update { it.copy(progressNotes = v) } }
-        OutlinedTextField(
-            app.notesFolder(), { v -> app.learn.update { it.copy(notesFolder = v.trim('/').takeIf { f -> f != ObsiFolder.of(app.settings.value) }.orEmpty()) } },
-            label = { Text("Folder") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-        )
+        NotesFolderField()
         SwitchLine(
             "Keep out of search",
             "Adds the folder to Obsidian's Excluded files. The notes stay in the file list.",
@@ -127,6 +123,10 @@ fun LearnSettingsScreen(onBack: () -> Unit) {
             Card("Sources") {
                 Text("Where your courses are.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TextButton(onClick = nav.openSources) { Text("Open sources") }
+            }
+            Card("Playing") {
+                SwitchLine("Go on to the next lesson", "When a lesson ends, the next one starts. A reading lesson waits for you to open it.", l.autoNext) { v -> set { it.copy(autoNext = v) } }
+                SwitchLine("Small window when you leave", "A video that plays goes on in a small window over other apps.", l.pictureInPicture) { v -> set { it.copy(pictureInPicture = v) } }
             }
             Card("Vault notes") {
                 Text("One progress note per course, in your vault.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -58,10 +58,7 @@ private fun ProgressStep() {
     )
     SwitchLine("Course notes", "Keep each course's progress in your vault.", l.progressNotes) { v -> app.learn.update { it.copy(progressNotes = v) } }
     if (l.progressNotes) {
-        OutlinedTextField(
-            app.notesFolder(), { v -> app.learn.update { it.copy(notesFolder = v.trim('/').takeIf { f -> f != ObsiFolder.of(app.settings.value) }.orEmpty()) } },
-            label = { Text("Folder in your vault") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-        )
+        NotesFolderField("Folder in your vault")
         val vault = ObsiOnboardingHelp.folderName(s)
         Surface(shape = RoundedCornerShape(14.dp), color = scheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {

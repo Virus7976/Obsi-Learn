@@ -156,11 +156,25 @@ fun NextLessonCard(current: String, markDone: Boolean, modifier: Modifier = Modi
     val scheme = MaterialTheme.colorScheme
     if (next == null) {
         val c = remember(current) { app.courses.find(current)?.first }
-        if (c != null) Surface(shape = RoundedCornerShape(20.dp), color = scheme.surfaceContainerHigh, modifier = modifier) {
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        // The end of the course: a way back to it, and once every lesson is done, a way to start again.
+        val videos by app.library.videos.collectAsState()
+        val allDone = c != null && c.lessons.isNotEmpty() && c.lessons.all { l -> videos.firstOrNull { it.meta.id == l.id }?.done == true }
+        if (c != null) Surface(
+            onClick = { nav.openCourseOf(current) },
+            shape = RoundedCornerShape(20.dp), color = scheme.surfaceContainerHigh, modifier = modifier,
+        ) {
+            Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.TaskAlt, null, tint = scheme.primary)
                 Spacer(Modifier.width(12.dp))
-                Text("That is the last lesson of ${c.title}.", style = MaterialTheme.typography.bodyMedium)
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (allDone) "You finished the course" else "No more lessons after this",
+                        style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant,
+                    )
+                    Text(c.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                if (allDone) androidx.compose.material3.TextButton(onClick = { app.startNewRound(c.id); nav.openCourseOf(current) }) { Text("Start again") }
+                else Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = scheme.onSurfaceVariant)
             }
         }
         return
@@ -200,6 +214,14 @@ class DocTools {
     var listen by mutableStateOf<PageListen?>(null)
     /** Listen was picked on the pages: start it once the text is up. */
     var listenSoon by mutableStateOf(false)
+    /** The word at the top of the text, and the first word of the page in sight: so a switch keeps your place. Not state. */
+    var textWord = -1
+    var pageWord = -1
+
+    /** What only the text has, let go when the pages show, so the menu does not offer it there. */
+    fun leaveText() {
+        hasContents = false; contents = false; searching = false; reading = false; listen = null
+    }
 }
 
 /**
@@ -253,7 +275,9 @@ fun DocTextReader(itemId: String, built: ArticleDoc.Built, note: String, tools: 
     }
     val heads = remember(built) { headingsOf(built) }
     SideEffect { tools.hasContents = heads.size >= 2 }
-    var progress by remember(itemId) { mutableStateOf(0f) }
+    // Read only where it shows, never up here: it changes on every frame of a scroll, and reading it here
+    // would lay the whole text out again each time.
+    val progress = remember(itemId) { androidx.compose.runtime.mutableFloatStateOf(0f) }
     var showHighlights by remember { mutableStateOf(false) }
     var showSave by remember { mutableStateOf(false) }
     // Find in this file. Searches only this text.
@@ -262,16 +286,18 @@ fun DocTextReader(itemId: String, built: ArticleDoc.Built, note: String, tools: 
     var matchAt by remember(itemId) { mutableIntStateOf(-1) }
     // The text changed under the highlights (repeated page text hidden or shown): move each one back onto its words.
     LaunchedEffect(built) {
-        val texts = d.words.map { w -> d.text.substring(w.charStart, w.charEnd) }
-        if (Highlights.reanchor(item.highlights, texts) != null) {
-            app.library.edit(itemId) { it.copy(highlights = Highlights.reanchor(it.highlights, texts) ?: it.highlights) }
-        }
+        val had = item.highlights
+        val moved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            Highlights.reanchor(had, d.words.map { w -> d.text.substring(w.charStart, w.charEnd) })
+        } ?: return@LaunchedEffect
+        // One write. Highlights changed meanwhile are kept as they are.
+        app.library.edit(itemId) { v -> if (v.highlights == had) v.copy(highlights = moved) else v }
     }
 
     var tview by remember { mutableStateOf<TranscriptView?>(null) }
     var editingId by remember(itemId) { mutableStateOf<String?>(null) }
     var atEnd by remember { mutableStateOf(false) }
-    var word by remember(itemId) { mutableStateOf(item.positionSec.toInt()) }
+    val word = remember(itemId) { androidx.compose.runtime.mutableIntStateOf(item.positionSec.toInt()) }
     val restored = remember(itemId) { booleanArrayOf(false) }
     val reads = remember(itemId) { ReadCounter(fromTop = item.positionSec <= 0.0) }
     androidx.activity.compose.BackHandler(enabled = editingId != null) { editingId = null }
@@ -283,7 +309,7 @@ fun DocTextReader(itemId: String, built: ArticleDoc.Built, note: String, tools: 
     androidx.activity.compose.BackHandler(enabled = tools.searching) { tools.searching = false }
     // The place is kept a moment after you stop scrolling, not on every pixel.
     LaunchedEffect(itemId) {
-        androidx.compose.runtime.snapshotFlow { word }.drop(1).debounce(800).collect { w ->
+        androidx.compose.runtime.snapshotFlow { word.intValue }.drop(1).debounce(800).collect { w ->
             app.library.edit(itemId) { it.copy(positionSec = w.toDouble(), playedAt = System.currentTimeMillis()) }
         }
     }
@@ -299,7 +325,10 @@ fun DocTextReader(itemId: String, built: ArticleDoc.Built, note: String, tools: 
         app.pendingSeek.value = null
     }
 
-    val hereHead = heads.indexOfLast { it.word <= word }
+    // A text short enough to fit on the screen never scrolls: look once it is laid out, so it still counts as read.
+    LaunchedEffect(tview, built) {
+        repeat(3) { kotlinx.coroutines.delay(400); tview?.let { it.onScrollDelta(0) } }
+    }
     // A file reads like a book: Look up, Translate, page turns with the volume keys, brightness.
     val textTools = rememberTextTools()
     VolumePageTurns(settings.volumeKeysTurn && editingId == null) { tview?.page(it) }
@@ -328,10 +357,11 @@ fun DocTextReader(itemId: String, built: ArticleDoc.Built, note: String, tools: 
                         tv.onSeek = { }
                         listen.attach(tv, d)
                         tv.onScrollDelta = {
-                            progress = tv.progress()
-                            atEnd = progress > 0.97f
-                            if (restored[0] && reads.at(progress.toDouble())) app.fileRead(itemId)
-                            tv.firstVisibleWord().let { w -> if (w >= 0 && restored[0]) word = w }
+                            val p = tv.progress()
+                            progress.floatValue = p
+                            atEnd = p > 0.97f
+                            if (restored[0] && reads.at(p.toDouble())) app.fileRead(itemId)
+                            tv.firstVisibleWord().let { w -> if (w >= 0 && restored[0]) { word.intValue = w; tools.textWord = w } }
                         }
                         tv.currentColor = settings.highlightColor
                         tv.onTapWord = { w ->
@@ -379,9 +409,9 @@ fun DocTextReader(itemId: String, built: ArticleDoc.Built, note: String, tools: 
                 androidx.compose.material3.SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
                 PageListenPlayer(listen, Modifier.align(Alignment.BottomCenter), showBar = editingId == null)
             }
-            if (editingId == null) ReadingBar(
-                progress = progress,
-                timeLeft = timeLeftLabel(progress, d.words.size),
+            if (editingId == null) LiveProgress({ progress.floatValue }) { p -> ReadingBar(
+                progress = p,
+                timeLeft = timeLeftLabel(p, d.words.size),
                 highlights = item.highlights.size,
                 onHighlights = { showHighlights = true },
                 hasContents = heads.size >= 2,
@@ -393,7 +423,7 @@ fun DocTextReader(itemId: String, built: ArticleDoc.Built, note: String, tools: 
                 clipped = item.clippedAt > 0,
                 unsaved = item.highlights.count { it.createdAt > item.clippedAt },
                 onClip = { showSave = true },
-            )
+            ) }
             FileHighlightBar(itemId, editingId, { editingId = null }, snackbar)
         }
     }
@@ -423,7 +453,7 @@ fun DocTextReader(itemId: String, built: ArticleDoc.Built, note: String, tools: 
         )
     }
 
-    if (tools.contents) ContentsSheet(heads, hereHead, onDismiss = { tools.contents = false }) { h ->
+    if (tools.contents) ContentsSheet(heads, heads.indexOfLast { it.word <= word.intValue }, onDismiss = { tools.contents = false }, findHint = "Find a heading") { h ->
         tools.contents = false
         tview?.scrollToWord(h.word)
     }
@@ -444,6 +474,10 @@ fun DocTextReader(itemId: String, built: ArticleDoc.Built, note: String, tools: 
         },
     )
 }
+
+/** Reads [value] in a scope of its own, so only [content] is laid out again when it changes. */
+@Composable
+private fun LiveProgress(value: () -> Float, content: @Composable (Float) -> Unit) = content(value())
 
 /**
  * The note, tags and colour of the highlight being edited in a file, under the text or the pages.
@@ -495,7 +529,10 @@ fun FileHighlightBar(itemId: String, editingId: String?, onClose: () -> Unit, sn
     }
 }
 
-/** What is inside a zip file. Tap a file to open it in the viewer; it is taken out of the zip first. */
+/**
+ * What is inside a zip file. Tap a file to open it in the viewer; it is taken out of the zip first.
+ * A long list has a box on top to find a file by a few letters of its name.
+ */
 @Composable
 fun ZipList(zip: java.io.File, lessonId: String) {
     val ctx = LocalContext.current
@@ -505,45 +542,78 @@ fun ZipList(zip: java.io.File, lessonId: String) {
     val entries by androidx.compose.runtime.produceState<Result<List<DocText.Entry>>?>(null, zip) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { DocText.zipEntries(zip) } }
     }
-    val got = entries ?: return
+    val got = entries ?: run { Loading("Opening the zip…"); return }
     val list = got.getOrNull()
     if (list == null) {
-        Text("This zip file could not be read. It may be damaged.", Modifier.padding(24.dp), color = scheme.error)
+        Problem("This zip could not be opened", "It may be damaged, or locked with a password. Another app may open it.", retry = null)
         return
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        item {
-            Text("${list.size} files inside", Modifier.padding(start = 4.dp, bottom = 6.dp), style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
-        }
-        items(list, key = { it.path }) { e ->
-            val name = e.path.substringAfterLast('/')
-            val folder = e.path.substringBeforeLast('/', "")
-            val ext = name.substringAfterLast('.', "").lowercase()
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(scheme.surfaceContainer)
-                    .clickable {
-                        // Taken out of the zip off the main thread, then opened.
-                        scope.launch {
-                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                runCatching { DocText.unzip(zip, e.path, java.io.File(ctx.cacheDir, "open/zip").also { it.mkdirs() }) }
-                            }.onSuccess { f -> DocNav.requests.value = DocRequest(lessonId, android.net.Uri.fromFile(f).toString(), name.substringBeforeLast('.'), ext) }
-                                .onFailure { android.widget.Toast.makeText(ctx, "Could not take that file out of the zip.", android.widget.Toast.LENGTH_SHORT).show() }
+    if (list.isEmpty()) {
+        Problem("This zip is empty", "There are no files in it.", retry = null)
+        return
+    }
+    var query by androidx.compose.runtime.saveable.rememberSaveable(zip.path) { mutableStateOf("") }
+    val shown = remember(list, query) { zipFind(list, query) }
+    var opening by remember { mutableStateOf<String?>(null) }
+    Column(Modifier.fillMaxSize()) {
+        if (list.size > 12) app.obsi.core.ui.SearchField(query, { query = it }, "Find a file")
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            item {
+                Text(
+                    if (query.isBlank()) "${list.size} files inside" else if (shown.isEmpty()) "No file matches" else "${shown.size} of ${list.size}",
+                    Modifier.padding(start = 4.dp, bottom = 6.dp), style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant,
+                )
+            }
+            items(shown, key = { it.path }) { e ->
+                val name = e.path.substringAfterLast('/')
+                val folder = e.path.substringBeforeLast('/', "")
+                val ext = name.substringAfterLast('.', "").lowercase()
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(scheme.surfaceContainer)
+                        .clickable(enabled = opening == null) {
+                            opening = e.path
+                            // Taken out of the zip off the main thread, then opened.
+                            scope.launch {
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    runCatching { DocText.unzip(zip, e.path, java.io.File(ctx.cacheDir, "open/zip").also { it.mkdirs() }) }
+                                }.onSuccess { f -> DocNav.requests.value = DocRequest(lessonId, android.net.Uri.fromFile(f).toString(), name.substringBeforeLast('.'), ext) }
+                                    .onFailure { android.widget.Toast.makeText(ctx, "Could not take that file out of the zip.", android.widget.Toast.LENGTH_SHORT).show() }
+                                opening = null
+                            }
                         }
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(fileIcon(ext), null, tint = scheme.primary)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        val bits = listOfNotNull(folder.takeIf { it.isNotBlank() }, if (e.size > 0) sizeLabel(e.size) else null)
+                        if (bits.isNotEmpty()) Text(bits.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                     }
-                    .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(fileIcon(ext), null, tint = scheme.primary)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    val bits = listOfNotNull(folder.takeIf { it.isNotBlank() }, if (e.size > 0) sizeLabel(e.size) else null)
-                    if (bits.isNotEmpty()) Text(bits.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                    if (opening == e.path) androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    else if (folder.isNotBlank()) Icon(Icons.Rounded.Folder, null, Modifier.size(16.dp), tint = scheme.onSurfaceVariant)
                 }
-                if (folder.isNotBlank()) Icon(Icons.Rounded.Folder, null, Modifier.size(16.dp), tint = scheme.onSurfaceVariant)
             }
         }
     }
+}
+
+/** The files of a zip whose path has the letters of [query] in order, best first. All of them for a blank query. */
+fun zipFind(list: List<DocText.Entry>, query: String): List<DocText.Entry> {
+    val q = query.trim()
+    if (q.isEmpty()) return list
+    val words = q.split(' ').filter { it.isNotBlank() }
+    return list.mapNotNull { e ->
+        // The name counts more than the folders it is in.
+        val name = e.path.substringAfterLast('/')
+        var score = 0.0
+        for (w in words) {
+            val s = app.obsi.core.data.Omni.fuzzy(name, w)?.score?.plus(20) ?: app.obsi.core.data.Omni.fuzzy(e.path, w)?.score ?: return@mapNotNull null
+            score += s
+        }
+        e to score
+    }.sortedByDescending { it.second }.map { it.first }
 }
 
 fun sizeLabel(bytes: Long): String = when {

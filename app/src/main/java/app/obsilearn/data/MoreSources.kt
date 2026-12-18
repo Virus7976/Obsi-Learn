@@ -14,7 +14,7 @@ import okhttp3.Request
 object WebFolder {
     private val href = Regex("""href\s*=\s*["']([^"'#?]+)["']""", RegexOption.IGNORE_CASE)
 
-    fun list(http: OkHttpClient, s: Source): List<Entry> {
+    fun list(http: OkHttpClient, s: Source, onFile: () -> Unit = {}): List<Entry> {
         val root = s.uri.trim().trimEnd('/') + "/"
         val out = ArrayList<Entry>()
         val seen = HashSet<String>()
@@ -33,7 +33,7 @@ object WebFolder {
                 val name = Uri.decode(full.removeSuffix("/").substringAfterLast('/'))
                 if (name.isBlank() || name.startsWith(".")) continue
                 if (full.endsWith("/")) walk(full, path + name, depth + 1)
-                else if (name.contains('.')) out += Entry(path + name, full)
+                else if (name.contains('.')) { out += Entry(path + name, full); onFile() }
             }
         }
         walk(root, emptyList(), 0)
@@ -43,10 +43,21 @@ object WebFolder {
 
 /** A podcast or any RSS or Atom feed with audio or video files. Each item is a lesson, oldest first. */
 object Feed {
-    fun course(http: OkHttpClient, s: Source): Course {
-        val xml = http.newCall(Request.Builder().url(s.uri.trim()).header("User-Agent", "ObsiLearn").build()).execute().use { r ->
+    /**
+     * Reads the feed. [tags] are the ETag and Last-Modified of the last read: when the feed says it has not
+     * changed since, the answer is null and nothing is downloaded. [onTags] gets this read's pair.
+     */
+    fun course(http: OkHttpClient, s: Source, tags: Pair<String, String>? = null, onTags: (Pair<String, String>) -> Unit = {}): Course? {
+        val req = Request.Builder().url(s.uri.trim()).header("User-Agent", "ObsiLearn").apply {
+            tags?.first?.takeIf { it.isNotBlank() }?.let { header("If-None-Match", it) }
+            tags?.second?.takeIf { it.isNotBlank() }?.let { header("If-Modified-Since", it) }
+        }.build()
+        val xml = http.newCall(req).execute().use { r ->
+            if (r.code == 304 && tags != null) return null
             if (!r.isSuccessful) throw SourceException(SourceErrors.http(r.code, "The feed"))
-            r.body!!.string()
+            val body = r.body!!.string()
+            onTags(r.header("ETag").orEmpty() to r.header("Last-Modified").orEmpty())
+            body
         }
         val parsed = parse(xml)
         val lessons = parsed.items.reversed().map { it ->
@@ -70,19 +81,27 @@ object Feed {
     )
     data class Parsed(val title: String, val image: String, val items: List<Item>)
 
+    // Made once per name: a big feed asks for each tag thousands of times.
+    private val tagRx = java.util.concurrent.ConcurrentHashMap<String, Regex>()
+    private val attrRx = java.util.concurrent.ConcurrentHashMap<String, Regex>()
+    private val cdata = Regex("""^\s*<!\[CDATA\[|]]>\s*$""")
+    private val transcriptRx = Regex("""<podcast:transcript\b[^>]*>""", RegexOption.IGNORE_CASE)
+    private val enclosureRx = Regex("""<enclosure\b[^>]*>""", RegexOption.IGNORE_CASE)
+    private val enclosureLinkRx = Regex("""<link\b[^>]*rel\s*=\s*["']enclosure["'][^>]*>""", RegexOption.IGNORE_CASE)
+
     private fun tag(block: String, name: String): String =
-        Regex("""<$name\b[^>]*>(.*?)</$name>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)).find(block)?.groupValues?.get(1)
-            ?.replace(Regex("""^\s*<!\[CDATA\[|]]>\s*$"""), "")
+        tagRx.getOrPut(name) { Regex("""<$name\b[^>]*>(.*?)</$name>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)) }.find(block)?.groupValues?.get(1)
+            ?.replace(cdata, "")
             // Entities like &#39; and &amp; back to letters. Some feeds escape twice, so "&amp;#39;" too.
             ?.let { org.jsoup.parser.Parser.unescapeEntities(org.jsoup.parser.Parser.unescapeEntities(it, false), false) }
             ?.trim().orEmpty()
 
     private fun attr(tagText: String, name: String): String =
-        Regex("""\b$name\s*=\s*["']([^"']*)["']""", RegexOption.IGNORE_CASE).find(tagText)?.groupValues?.get(1)?.replace("&amp;", "&").orEmpty()
+        attrRx.getOrPut(name) { Regex("""\b$name\s*=\s*["']([^"']*)["']""", RegexOption.IGNORE_CASE) }.find(tagText)?.groupValues?.get(1)?.replace("&amp;", "&").orEmpty()
 
     /** The best transcript the feed gives for one episode: WebVTT first, then SRT, then the JSON form. */
     private fun transcript(block: String): String {
-        val all = Regex("""<podcast:transcript\b[^>]*>""", RegexOption.IGNORE_CASE).findAll(block).map { it.value }.toList()
+        val all = transcriptRx.findAll(block).map { it.value }.toList()
         fun pick(vararg types: String) = all.firstOrNull { t -> types.any { attr(t, "type").contains(it, true) } }?.let { attr(it, "url") }
         return pick("vtt") ?: pick("srt", "subrip") ?: pick("json") ?: ""
     }
@@ -130,8 +149,8 @@ object Feed {
     fun parse(xml: String): Parsed {
         val items = Regex("""<(item|entry)\b.*?</\1>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)).findAll(xml).mapNotNull { m ->
             val b = m.value
-            val enc = Regex("""<enclosure\b[^>]*>""", RegexOption.IGNORE_CASE).find(b)?.value
-                ?: Regex("""<link\b[^>]*rel\s*=\s*["']enclosure["'][^>]*>""", RegexOption.IGNORE_CASE).find(b)?.value
+            val enc = enclosureRx.find(b)?.value
+                ?: enclosureLinkRx.find(b)?.value
                 ?: return@mapNotNull null
             val url = attr(enc, "url").ifBlank { attr(enc, "href") }
             if (url.isBlank()) return@mapNotNull null
@@ -169,7 +188,7 @@ object Drive {
             com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(context).authorize(req),
             30, java.util.concurrent.TimeUnit.SECONDS,
         )
-        if (r.hasResolution() || r.accessToken == null) throw SourceException("Sign in with Google again: Sources, then Google Drive.")
+        if (r.hasResolution() || r.accessToken == null) throw SourceException("Sign in to Google again: Sources, then ⋮ on the Drive source, then Edit.")
         return r.accessToken!!
     }
 
@@ -189,7 +208,7 @@ object Drive {
                 .apply { page?.let { appendQueryParameter("pageToken", it) } }
                 .build().toString()
             val body = http.newCall(Request.Builder().url(url).header("Authorization", "Bearer $token").build()).execute().use { r ->
-                if (r.code == 401) throw SourceException("Sign in with Google again: Sources, then Google Drive.")
+                if (r.code == 401) throw SourceException("Sign in to Google again: Sources, then ⋮ on the Drive source, then Edit.")
                 if (!r.isSuccessful) throw SourceException(SourceErrors.http(r.code, "Google Drive"))
                 r.body!!.string()
             }
@@ -206,14 +225,14 @@ object Drive {
         return out
     }
 
-    fun list(context: Context, http: OkHttpClient, s: Source): List<Entry> {
+    fun list(context: Context, http: OkHttpClient, s: Source, onFile: () -> Unit = {}): List<Entry> {
         val token = token(context)
         val out = ArrayList<Entry>()
         fun walk(id: String, path: List<String>, depth: Int) {
             if (depth > 8) return
             for (f in children(http, token, id)) {
                 if (f.name.startsWith(".")) continue
-                if (f.folder) walk(f.id, path + f.name, depth + 1) else out += Entry(path + f.name, "gdrive:" + f.id, f.size)
+                if (f.folder) walk(f.id, path + f.name, depth + 1) else { out += Entry(path + f.name, "gdrive:" + f.id, f.size); onFile() }
             }
         }
         walk(s.uri, emptyList(), 0)

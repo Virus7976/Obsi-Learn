@@ -44,9 +44,23 @@ object DocText {
         ext == "txt" || ext == "text" -> Out(paragraphs(file.readText()))
         ext == "rtf" -> Out(paragraphs(rtf(file.readText())), "Text only. Formatting from the RTF file is left out.")
         DocHtml.canShow(ext) && ext !in DocHtml.images -> DocHtml.body(file, ext)?.let { Out(it) }
-        ext in legacy -> legacyText(file)?.let { Out(paragraphs(it), "Text only. This is an old ." + ext + " file, so pictures and layout are left out.") }
+        ext in legacy -> if (file.length() > MAX_SCAN) null else legacyText(file)?.let { Out(paragraphs(it), "Text only. This is an old ." + ext + " file, so pictures and layout are left out.") }
+        !mayBeText(ext, file.length()) -> null
         else -> sniffText(file)?.let { Out(paragraphs(it), "Shown as plain text.") }
     }
+
+    /** Past this, a file of an old or unknown type is not read for its words: it would take long and fill memory. */
+    const val MAX_SCAN = 30L * 1024 * 1024
+
+    /** Video, sound, disk images and archives: never text, so they are not read. */
+    private val binary = setOf(
+        "mp4", "m4v", "mkv", "mov", "avi", "webm", "wmv", "flv", "mpg", "mpeg", "ts",
+        "mp3", "m4a", "m4b", "wav", "flac", "ogg", "opus", "aac", "wma",
+        "iso", "img", "dmg", "exe", "msi", "apk", "bin", "7z", "rar", "gz", "tgz", "tar", "bz2", "xz",
+    )
+
+    /** Can a file of this type and size be read for its words? */
+    fun mayBeText(ext: String, size: Long): Boolean = ext !in binary && size <= MAX_SCAN
 
     /** True when the reader can show text for this type, before trying. Zip files and pictures have their own views. */
     fun maybe(ext: String) = ext !in DocHtml.images && ext != "zip"
@@ -63,11 +77,18 @@ object DocText {
      * left out, and a paragraph that runs over a page break is kept in one piece. Built by the core, the
      * same way as in ObsiRead.
      */
-    fun pdf(file: File, pics: File? = null, clean: Boolean = true): String? =
-        PdfHtml.article(file, pics, clean, picturesFolder(file))
+    fun pdf(file: File, pics: File? = null, clean: Boolean = true): String? {
+        val folder = picturesFolder(file)
+        // Used now: the folders used longest ago are the first to go ([FileCache.trimFolders]).
+        pics?.let { File(it, folder) }?.takeIf { it.exists() }?.setLastModified(System.currentTimeMillis())
+        return PdfHtml.article(file, pics, clean, folder)
+    }
 
-    /** The folder a PDF's pictures have always been kept in here, so they are not looked for again. */
-    fun picturesFolder(file: File): String = Layout.id(file.path, "v5:" + file.length() + ":" + file.lastModified()).take(16)
+    /**
+     * The folder a PDF's pictures are kept in, so they are not looked for again. Not by the time the file was
+     * changed: the file cache touches that each time a file is opened, and the pictures were found again.
+     */
+    fun picturesFolder(file: File): String = Layout.id(file.path, "v6:" + file.length()).take(16)
 
     /** The text of each page, or null when it cannot be read. */
     fun pdfPages(file: File): List<String>? {
@@ -211,8 +232,23 @@ object DocText {
     /** Takes one file out of a zip into [dir], and returns it. */
     fun unzip(file: File, path: String, dir: File): File {
         val out = File(dir, Layout.id(file.path, path).take(8) + "-" + path.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._ -]"), "_"))
-        if (out.length() > 0) return out
-        ZipFile(file).use { z -> z.getInputStream(z.getEntry(path)).use { i -> out.outputStream().use { o -> i.copyTo(o) } } }
+        if (out.length() > 0) return out.also { it.setLastModified(System.currentTimeMillis()) }
+        // Into a part file first, so a file cut short is never taken for the whole one.
+        val tmp = File(dir, out.name + ".part")
+        try {
+            ZipFile(file).use { z ->
+                val e = z.getEntry(path) ?: error("That file is not in the zip.")
+                z.getInputStream(e).use { i -> tmp.outputStream().use { o -> i.copyTo(o) } }
+            }
+            FileCache.move(tmp, out)
+        } finally { tmp.delete() }
+        FileCache.trim(dir, keep = out)
         return out
     }
 }
+
+/**
+ * The file a reading lesson opens to: its page, else its first file. Read to the end, it counts as reading the
+ * lesson. Other files of the lesson are extras.
+ */
+fun mainFileOf(l: Lesson): String = l.page.ifBlank { l.resources.firstOrNull()?.uri.orEmpty() }

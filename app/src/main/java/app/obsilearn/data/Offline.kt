@@ -50,6 +50,10 @@ class Offline(private val context: Context, private val store: CourseStore) {
     /** Lessons being saved now, 0..1. Negative while the size is not known. */
     val progress: StateFlow<Map<String, Float>> = _progress.asStateFlow()
 
+    private val _bytes = MutableStateFlow<Map<String, Long>>(emptyMap())
+    /** Bytes saved so far, for a lesson whose full size is not known, so the menu can say "Saving, 120 MB". */
+    val bytes: StateFlow<Map<String, Long>> = _bytes.asStateFlow()
+
     private val _failed = MutableStateFlow<Map<String, String>>(emptyMap())
     /** Lessons whose last save failed, with the reason. */
     val failed: StateFlow<Map<String, String>> = _failed.asStateFlow()
@@ -205,7 +209,11 @@ class Offline(private val context: Context, private val store: CourseStore) {
         val (course, _, lesson) = store.find(id) ?: error("That lesson is gone.")
         val part = File(dir, "$id.part")
         try {
-            copy(course.sourceId, lesson.media, lesson.size, part) { p -> _progress.update { it + (id to if (audioOnly && lesson.kind == "video") p * 0.6f else p) } }
+            try {
+                copy(course.sourceId, lesson.media, lesson.size, part, onBytes = { n -> _bytes.update { it + (id to n) } }) { p ->
+                    _progress.update { it + (id to if (audioOnly && lesson.kind == "video") p * 0.6f else p) }
+                }
+            } finally { _bytes.update { it - id } }
             val other = if (audioOnly) "video" else "audio"
             if (audioOnly && lesson.kind == "video") {
                 val out = File(dir, "$id.m4a.part")
@@ -224,7 +232,7 @@ class Offline(private val context: Context, private val store: CourseStore) {
     }
 
     /** Copies a lesson file from its source. Local files are copied straight, network files in one stream. */
-    private suspend fun copy(sourceId: String, uri: String, total: Long, to: File, onProgress: (Float) -> Unit) = withContext(Dispatchers.IO) {
+    private suspend fun copy(sourceId: String, uri: String, total: Long, to: File, onBytes: (Long) -> Unit = {}, onProgress: (Float) -> Unit) = withContext(Dispatchers.IO) {
         store.open(sourceId, uri).use { input ->
             to.outputStream().use { out ->
                 val buf = ByteArray(256 * 1024)
@@ -235,7 +243,7 @@ class Offline(private val context: Context, private val store: CourseStore) {
                     if (n < 0) break
                     out.write(buf, 0, n)
                     pos += n
-                    if (pos - last > 2_000_000) { last = pos; if (total > 0) onProgress((pos.toFloat() / total).coerceIn(0f, 1f)) }
+                    if (pos - last > 2_000_000) { last = pos; if (total > 0) onProgress((pos.toFloat() / total).coerceIn(0f, 1f)) else onBytes(pos) }
                 }
                 if (pos == 0L) error("The file was empty.")
             }

@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -190,6 +191,21 @@ class CourseStore(private val context: Context) : JsonFileStore<CourseData>(File
     /** Source ids being read right now. */
     val scanning: StateFlow<Set<String>> = _scanning.asStateFlow()
 
+    private val _errors = MutableStateFlow<Map<String, String>>(emptyMap())
+    /** What went wrong the last time each source was read, in words. Gone once it reads well again. */
+    val errors: StateFlow<Map<String, String>> = _errors.asStateFlow()
+
+    private val _found = MutableStateFlow<Map<String, Int>>(emptyMap())
+    /** How many files each source being read has shown so far, for "Reading… 240 files". */
+    val found: StateFlow<Map<String, Int>> = _found.asStateFlow()
+    internal fun foundOne(sourceId: String) { _found.update { it + (sourceId to (it[sourceId] ?: 0) + 1) } }
+
+    /** When a source was last read well: its newest course's read time. 0 when it has none. */
+    fun lastRead(sourceId: String): Long = _state.value.courses.filter { it.sourceId == sourceId }.maxOfOrNull { it.scannedAt } ?: 0L
+
+    /** A feed's ETag and Last-Modified from its last read, so an unchanged feed is not downloaded again. */
+    private val feedTags = java.util.concurrent.ConcurrentHashMap<String, Pair<String, String>>()
+
     // Each source's password or sign-in is locked in the file, and opened again on reading.
     override fun encode(value: CourseData) = storeJson.encodeToString(
         CourseData.serializer(), value.copy(sources = value.sources.map { it.copy(secret = app.obsi.core.data.Secrets.seal(it.secret)) }),
@@ -239,6 +255,26 @@ class CourseStore(private val context: Context) : JsonFileStore<CourseData>(File
         persist(_state.value)
     }
 
+    /** Many courses changed at once, with one write. */
+    fun editCourses(ids: Set<String>, block: (Course) -> Course) {
+        if (ids.isEmpty()) return
+        _state.update { d -> d.copy(courses = d.courses.map { if (it.id in ids) block(it) else it }) }
+        persist(_state.value)
+    }
+
+    /** Gives a course your own name. It stays through every read of the source. */
+    fun rename(id: String, title: String) {
+        val c = course(id) ?: return
+        val t = title.trim().ifBlank { return }
+        _state.update { d ->
+            d.copy(
+                sources = d.sources.map { if (it.id == c.sourceId) it.copy(titles = it.titles + (id to t)) else it },
+                courses = d.courses.map { if (it.id == id) it.copy(title = t) else it },
+            )
+        }
+        persist(_state.value)
+    }
+
     fun editSource(id: String, block: (Source) -> Source) {
         _state.update { d -> d.copy(sources = d.sources.map { if (it.id == id) block(it) else it }) }
         persist(_state.value)
@@ -248,27 +284,59 @@ class CourseStore(private val context: Context) : JsonFileStore<CourseData>(File
     suspend fun scan(sourceId: String): Int = withContext(Dispatchers.IO) {
         val s = source(sourceId) ?: return@withContext 0
         _scanning.update { it + sourceId }
+        _found.update { it - sourceId }
         try {
             val found = when (s.kind) {
                 "hub" -> Hub.courses(this@CourseStore, s)
                 "links" -> listOf(linksCourse(s))
-                "feed" -> listOf(keepOldEpisodes(Feed.course(http, s)))
+                "feed" -> {
+                    val old = course(Layout.id(s.id, ""))
+                    // Not changed since the last read: keep the show as it is, read now.
+                    val fresh = Feed.course(http, s, if (old != null) feedTags[s.id] else null) { feedTags[s.id] = it }
+                    listOf(fresh?.let { keepOldEpisodes(it) } ?: old!!.copy(scannedAt = System.currentTimeMillis()))
+                }
                 else -> entries(s).also { lastEntries[sourceId] = it }.let { Layout.courses(s, it) }
             }
-            _state.update { d ->
-                val old = d.courses.associateBy { it.id }
-                val kept = d.courses.filter { it.sourceId != sourceId }
-                val next = found.mapIndexed { i, c ->
-                    old[c.id]?.let { o -> c.copy(hidden = o.hidden, order = o.order) }
-                        ?: c.copy(order = (kept.maxOfOrNull { it.order } ?: 0) + 1 + i)
-                }
-                d.copy(courses = kept + next)
-            }
-            persist(_state.value)
+            put(sourceId, found)
+            _errors.update { it - sourceId }
             found.size
+        } catch (e: Throwable) {
+            if (e !is kotlinx.coroutines.CancellationException) _errors.update { it + (sourceId to SourceErrors.say(e, s)) }
+            throw e
         } finally {
             _scanning.update { it - sourceId }
+            _found.update { it - sourceId }
         }
+    }
+
+    /** Puts what a read found in place of the source's courses. Courses keep their hidden flag and order. */
+    private fun put(sourceId: String, found: List<Course>) {
+        _state.update { d ->
+            val old = d.courses.associateBy { it.id }
+            val kept = d.courses.filter { it.sourceId != sourceId }
+            // Your own name for a course wins over the folder's, for every kind of source.
+            val titles = d.sources.firstOrNull { it.id == sourceId }?.titles.orEmpty()
+            val next = found.mapIndexed { i, f ->
+                val c = titles[f.id]?.takeIf { it.isNotBlank() }?.let { f.copy(title = it) } ?: f
+                old[c.id]?.let { o -> c.copy(hidden = o.hidden, order = o.order, folder = o.folder) }
+                    ?: c.copy(order = (kept.maxOfOrNull { it.order } ?: 0) + 1 + i)
+            }
+            d.copy(courses = kept + next)
+        }
+        persist(_state.value)
+    }
+
+    /**
+     * Lays the source out again with its new choices, from the files read last time, without reading
+     * them again. Null when those files are not known (then read the source).
+     */
+    fun relayout(sourceId: String): Int? {
+        val s = source(sourceId) ?: return null
+        if (s.kind in setOf("hub", "links", "feed")) return null
+        val entries = lastEntries[sourceId] ?: return null
+        val found = Layout.courses(s, entries)
+        put(sourceId, found)
+        return found.size
     }
 
     /**
@@ -300,25 +368,29 @@ class CourseStore(private val context: Context) : JsonFileStore<CourseData>(File
     /** Whether the source has folders under its courses, so module choices mean something. */
     fun depth(sourceId: String): Int = lastEntries[sourceId]?.filter { Layout.isMedia(it) }?.maxOfOrNull { it.folders.size } ?: 0
 
-    /** Reads every source again, all at once. Returns the sources that failed, each with what went wrong. */
-    suspend fun scanAll(): List<Pair<Source, Throwable>> = kotlinx.coroutines.coroutineScope {
-        _state.value.sources.map { s ->
-            async { runCatching { scan(s.id) }.exceptionOrNull()?.let { s to it } }
+    /**
+     * Reads every source again, four at a time. [skip] leaves some out (a home server while you are away).
+     * Returns the sources that failed, each with what went wrong.
+     */
+    suspend fun scanAll(skip: (Source) -> Boolean = { false }): List<Pair<Source, Throwable>> = kotlinx.coroutines.coroutineScope {
+        val gate = kotlinx.coroutines.sync.Semaphore(4)
+        _state.value.sources.filterNot(skip).map { s ->
+            async { gate.withPermit { runCatching { scan(s.id) }.exceptionOrNull()?.let { s to it } } }
         }.mapNotNull { it.await() }
     }
 
     // ---------- listing ----------
 
     fun entries(s: Source): List<Entry> = when (s.kind) {
-        "folder" -> folderEntries(Uri.parse(s.uri))
-        "webdav" -> WebDav.list(http, s)
-        "smb" -> Smb.list(s)
-        "web" -> WebFolder.list(http, s)
-        "gdrive" -> Drive.list(context, http, s)
+        "folder" -> folderEntries(Uri.parse(s.uri)) { foundOne(s.id) }
+        "webdav" -> WebDav.list(http, s) { foundOne(s.id) }
+        "smb" -> Smb.list(s) { foundOne(s.id) }
+        "web" -> WebFolder.list(http, s) { foundOne(s.id) }
+        "gdrive" -> Drive.list(context, http, s) { foundOne(s.id) }
         else -> emptyList()
     }
 
-    private fun folderEntries(tree: Uri): List<Entry> {
+    private fun folderEntries(tree: Uri, onFile: () -> Unit = {}): List<Entry> {
         val out = ArrayList<Entry>()
         val cr = context.contentResolver
         val cols = arrayOf(
@@ -335,7 +407,7 @@ class CourseStore(private val context: Context) : JsonFileStore<CourseData>(File
                     if (name.startsWith(".")) continue
                     val mime = c.getString(2).orEmpty()
                     if (mime == DocumentsContract.Document.MIME_TYPE_DIR) walk(id, path + name, depth + 1)
-                    else out += Entry(path + name, DocumentsContract.buildDocumentUriUsingTree(tree, id).toString(), if (c.isNull(3)) 0L else c.getLong(3))
+                    else { out += Entry(path + name, DocumentsContract.buildDocumentUriUsingTree(tree, id).toString(), if (c.isNull(3)) 0L else c.getLong(3)); onFile() }
                 }
             } ?: throw SourceException("The phone no longer lets ObsiLearn read that folder. Pick it again.")
         }
@@ -409,7 +481,7 @@ class CourseStore(private val context: Context) : JsonFileStore<CourseData>(File
 object WebDav {
     private val body = """<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getcontentlength/></d:prop></d:propfind>"""
 
-    fun list(http: OkHttpClient, s: Source): List<Entry> {
+    fun list(http: OkHttpClient, s: Source, onFile: () -> Unit = {}): List<Entry> {
         val root = s.uri.trimEnd('/') + "/"
         val rootPath = Uri.parse(root).encodedPath.orEmpty()
         val out = ArrayList<Entry>()
@@ -438,7 +510,7 @@ object WebDav {
                 val name = Uri.decode(p.substringAfterLast('/'))
                 if (name.isBlank() || name.startsWith(".")) continue
                 val full = Uri.parse(root).buildUpon().encodedPath(p + if (item.dir) "/" else "").build().toString()
-                if (item.dir) walk(full, path + name, depth + 1) else out += Entry(path + name, full, item.size)
+                if (item.dir) walk(full, path + name, depth + 1) else { out += Entry(path + name, full, item.size); onFile() }
             }
         }
         walk(root, emptyList(), 0)

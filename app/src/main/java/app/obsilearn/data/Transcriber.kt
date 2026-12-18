@@ -41,8 +41,10 @@ data class LearnSettings(
     val autoNext: Boolean = true,
     /** The line over PDF pages that says highlighting is in the text view was closed. */
     val pagesHintSeen: Boolean = false,
-    /** PDFs shown dark: the page turned to black, the text to light, colours kept close. */
+    /** PDFs shown dark: the page turned to black, the text to light, colours kept close. Only counts once [darkPdfSet]. */
     val darkPdf: Boolean = true,
+    /** The sun or moon over PDF pages was tapped. Until then the pages follow the app's light or dark look. */
+    val darkPdfSet: Boolean = false,
     /** A PDF as text leaves out what it prints on page after page (a copyright line, page numbers) and the page labels. */
     val cleanPdf: Boolean = true,
     /** "phone" (offline, free) or "cloud" (your own key, fast and exact). Only counts once [engineChosen]. */
@@ -65,12 +67,20 @@ data class LearnSettings(
     val keepVtt: Boolean = false,
     /** Write course progress into the vault as notes. */
     val progressNotes: Boolean = true,
+    /** How the courses page is sorted: "recent", "title" or "progress". */
+    val courseSort: String = "recent",
     /** The folder in the vault for course notes. Blank is ObsiLearn's folder in the Obsi folder: Obsi/ObsiLearn. */
     val notesFolder: String = "",
     /** Set once the notes in the old ObsiLearn folder were moved into the Obsi folder. */
     val foldersMoved: Boolean = false,
     /** The notes folder is in Obsidian's Excluded files, so it stays out of search. */
     val hideFromSearch: Boolean = false,
+    /** The playback speed kept for each course, by course id. A course with none plays at the speed already on. */
+    val speeds: Map<String, Float> = emptyMap(),
+    /** Leaving the app while a video plays keeps it in a small window. */
+    val pictureInPicture: Boolean = true,
+    /** The notification permission was asked for once already, so a lesson does not ask again. */
+    val askedNotify: Boolean = false,
 )
 
 class LearnSettingsStore(context: Context) : JsonFileStore<LearnSettings>(File(context.filesDir, "learn.json")) {
@@ -101,6 +111,10 @@ class Transcriber(
     private val _done = MutableStateFlow<Set<String>>(emptySet())
     /** Lessons that got a transcript since the app started. */
     val done: StateFlow<Set<String>> = _done.asStateFlow()
+
+    private val _madeAt = MutableStateFlow<Map<String, Long>>(emptyMap())
+    /** When each lesson last got a new transcript: made, made again, or refined. An open lesson reloads on a change. */
+    val madeAt: StateFlow<Map<String, Long>> = _madeAt.asStateFlow()
 
     private val _failed = MutableStateFlow<Map<String, String>>(emptyMap())
     val failed: StateFlow<Map<String, String>> = _failed.asStateFlow()
@@ -174,6 +188,7 @@ class Transcriber(
                         .onSuccess { data ->
                             library.saveTranscript(id, data)
                             _done.update { it + id }
+                            _madeAt.update { it + (id to System.currentTimeMillis()) }
                         }
                         .onFailure { e -> if (e !is kotlinx.coroutines.CancellationException) _failed.update { it + (id to (e.message ?: "It did not work.")) } }
                     _progress.update { it - id }

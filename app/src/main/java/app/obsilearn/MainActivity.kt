@@ -65,6 +65,21 @@ class MainActivity : ComponentActivity() {
         (application as ObsiLearnApp).player.savePosition()
     }
 
+    /** Leaving the app while a lesson's video plays: it goes on in a small window. */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        app.obsilearn.ui.Pip.maybeEnter(this, application as ObsiLearnApp)
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        app.obsilearn.ui.Pip.on.value = isInPictureInPictureMode
+        // The small window was closed with its X: the lesson stops, like closing a video anywhere else.
+        if (!isInPictureInPictureMode && lifecycle.currentState == androidx.lifecycle.Lifecycle.State.CREATED) {
+            (application as ObsiLearnApp).player.pause()
+        }
+    }
+
     /** While a file is open, the volume keys can turn its pages. */
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
         app.obsi.core.ui.ReaderKeys.handle(event) || super.dispatchKeyEvent(event)

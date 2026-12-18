@@ -37,6 +37,13 @@ class LibrarySearchTest {
         assertEquals("Marcus Aurelius on Stoic Habits", hits.first { it.kind == HitKind.Video }.title)
     }
 
+    @Test fun theCourseNameBeatsLettersSpreadOverATitle() {
+        val spread = SavedVideo(VideoMeta("ccccccccccc", "Dr. Paul Conti: How to Build Relationships", "Huberman Lab"))
+        val lesson = SavedVideo(VideoMeta("ddddddddddd", "A simple edit", "Photography Basics"))
+        val hits = LibrarySearch.search("photo", listOf(spread, lesson), emptyList()).filter { it.kind == HitKind.Video }
+        assertEquals("A simple edit", hits.first().title)
+    }
+
     @Test fun aPhraseYouHighlightedIsFoundAndOpensAtItsSecond() {
         val hit = LibrarySearch.search("power over your mind", videos, emptyList()).first()
         assertEquals(HitKind.Highlight, hit.kind)

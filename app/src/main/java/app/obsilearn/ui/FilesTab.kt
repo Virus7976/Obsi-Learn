@@ -1,5 +1,7 @@
 package app.obsilearn.ui
 
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.Check
 import app.obsi.core.data.ReadCounter
 import app.obsi.core.data.readTimes
 import app.obsi.core.data.readWhen
@@ -29,6 +31,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -76,6 +80,9 @@ fun LazyListScope.filesTab(
     onKind: (String) -> Unit,
     onOpen: (CourseFile) -> Unit,
     onMore: (CourseFile) -> Unit = {},
+    /** "course": grouped in course order. "recent": what you read last first. "name": by name. */
+    sort: String = "course",
+    onSort: (String) -> Unit = {},
 ) {
     val present = files.map { kindOf(it.ext) }.toSet()
     val shown = if (kind == "all") files else files.filter { kindOf(it.ext) == kind }
@@ -92,12 +99,22 @@ fun LazyListScope.filesTab(
         }
         return
     }
-    if (present.size > 1) item("files-kinds") {
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 4.dp)) {
-            items(FileKinds.filter { it.first == "all" || it.first in present }, key = { it.first }) { (id, label) ->
-                FilterChip(selected = kind == id, onClick = { onKind(id) }, label = { Text(label) })
+    item("files-kinds") {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 4.dp)) {
+            LazyRow(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (present.size > 1) items(FileKinds.filter { it.first == "all" || it.first in present }, key = { it.first }) { (id, label) ->
+                    FilterChip(selected = kind == id, onClick = { onKind(id) }, label = { Text(label) })
+                }
             }
+            SortMenu(sort, onSort)
         }
+    }
+    if (sort != "course") {
+        fun last(f: CourseFile) = items[fileId(f.lessonId, f.uri)]?.let { maxOf(it.playedAt, it.updatedAt) } ?: 0L
+        val list = if (sort == "recent") shown.sortedByDescending(::last)
+        else shown.sortedWith(compareBy(app.obsilearn.data.Layout.natural) { it.title })
+        items(list, key = { "files-s-" + it.lessonId + it.uri }) { f -> FileRow(f, items[fileId(f.lessonId, f.uri)], offline(f), onMore = { onMore(f) }) { onOpen(f) } }
+        return
     }
     // What you read last comes first, so you can go back to it in one tap.
     val now = if (kind == "all") shown.mapNotNull { f -> items[fileId(f.lessonId, f.uri)]?.let { f to it } }
@@ -117,6 +134,23 @@ fun LazyListScope.filesTab(
             }
         }
         items(group, key = { "files-" + it.lessonId + it.uri }) { f -> FileRow(f, items[fileId(f.lessonId, f.uri)], offline(f), onMore = { onMore(f) }) { onOpen(f) } }
+    }
+}
+
+/** How the files are listed, in a menu that grows from its button. */
+@Composable
+private fun SortMenu(sort: String, onSort: (String) -> Unit) {
+    var open by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    Box(Modifier.padding(end = 8.dp)) {
+        androidx.compose.material3.IconButton(onClick = { open = true }) { Icon(Icons.AutoMirrored.Rounded.Sort, "Sort") }
+        app.obsi.core.ui.DrawerMenu(expanded = open, onDismissRequest = { open = false }) {
+            listOf("course" to "By course", "recent" to "Read last first", "name" to "By name").forEach { (id, label) ->
+                app.obsi.core.ui.MenuItem(
+                    text = { Text(label) }, onClick = { open = false; onSort(id) },
+                    trailingIcon = if (sort == id) ({ Icon(Icons.Rounded.Check, null) }) else null,
+                )
+            }
+        }
     }
 }
 

@@ -292,8 +292,19 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Vid
             // Most used first: put it on a playlist. Everything below opens with a swipe up.
             if (inLib) GroupCard {
                 FieldBlock("Add to a playlist") {
+                    // Type a few letters to find one, like Obsidian's quick switcher. What you type can be a new one.
+                    var find by remember(videoId) { mutableStateOf("") }
+                    val typed = find.trim()
+                    val shownLists = if (typed.isEmpty()) playlists.sortedByDescending { videoId in it.videoIds }.take(8)
+                    else playlists.mapNotNull { p -> Omni.fuzzy(p.title, typed)?.let { p to it.score } }.sortedByDescending { it.second }.map { it.first }.take(12)
+                    if (playlists.isNotEmpty()) PillField(find, { find = it }, "Find or make a playlist", onDone = {
+                        val hit = shownLists.firstOrNull()
+                        if (hit != null) app.playlists.addVideo(hit.id, videoId)
+                        else if (typed.isNotEmpty()) app.playlists.addVideo(app.playlists.create(typed).id, videoId)
+                        find = ""
+                    })
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        playlists.forEach { p ->
+                        shownLists.forEach { p ->
                             val inIt = videoId in p.videoIds
                             FilterChip(
                                 selected = inIt,
@@ -301,7 +312,11 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Vid
                                 label = { Text(p.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             )
                         }
-                        androidx.compose.material3.AssistChip(
+                        if (typed.isNotEmpty() && playlists.none { it.title.equals(typed, true) }) androidx.compose.material3.AssistChip(
+                            onClick = { app.playlists.addVideo(app.playlists.create(typed).id, videoId); find = "" },
+                            label = { Text("New playlist \"$typed\"", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            leadingIcon = { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)) },
+                        ) else if (typed.isEmpty()) androidx.compose.material3.AssistChip(
                             onClick = { step = "playlist" },
                             label = { Text("New playlist") },
                             leadingIcon = { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)) },

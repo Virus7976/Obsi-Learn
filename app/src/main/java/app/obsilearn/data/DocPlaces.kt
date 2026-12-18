@@ -12,9 +12,12 @@ import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import java.io.File
 
-/** How a file was last shown: as text you can highlight, or as its own pages; and the page you were on. */
+/**
+ * How a file was last shown: as text you can highlight, or as its own pages; the page you were on; and how far
+ * down a page laid out as it looks you were, 0 to 1.
+ */
 @Serializable
-data class DocPlace(val mode: String = "", val page: Int = 0)
+data class DocPlace(val mode: String = "", val page: Int = 0, val scroll: Float = 0f)
 
 /** Where you were in each lesson file, so it opens there again. The place in the text is kept with the file's item. */
 class DocPlaces(context: Context) : JsonFileStore<Map<String, DocPlace>>(File(context.filesDir, "doc-places.json")) {

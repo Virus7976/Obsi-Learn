@@ -75,16 +75,27 @@ class Library(private val context: Context) :
 
     /** Change one video in place without moving it to the top. */
     fun edit(id: String, block: (SavedVideo) -> SavedVideo) {
-        _state.update { list -> list.map { if (it.meta.id == id) block(it) else it } }
+        _state.update { list -> list.map { if (it.meta.id == id) stamped(it, block(it)) else it } }
         persist(_state.value)
     }
 
     /** Change many videos in place, with one write. */
     fun editAll(ids: Set<String>, block: (SavedVideo) -> SavedVideo) {
         if (ids.isEmpty()) return
-        _state.update { list -> list.map { if (it.meta.id in ids) block(it) else it } }
+        _state.update { list -> list.map { if (it.meta.id in ids) stamped(it, block(it)) else it } }
         persist(_state.value)
     }
+
+    /** Many videos, each changed its own way, with one write. Ids not in [changes] stay as they are. */
+    fun editEach(changes: Map<String, (SavedVideo) -> SavedVideo>) {
+        if (changes.isEmpty()) return
+        _state.update { list -> list.map { v -> changes[v.meta.id]?.let { stamped(v, it(v)) } ?: v } }
+        persist(_state.value)
+    }
+
+    /** Done or not done changed and the edit gave no time: it changed now. The newer change wins between phones. */
+    private fun stamped(old: SavedVideo, new: SavedVideo): SavedVideo =
+        if (old.done != new.done && old.doneChangedAt == new.doneChangedAt) new.copy(doneChangedAt = System.currentTimeMillis()) else new
 
     /** True when a transcript is kept for [id]. Only looks at the file, so it costs nothing on the main thread. */
     fun hasTranscript(id: String): Boolean = transcriptStamp(id) > 0L

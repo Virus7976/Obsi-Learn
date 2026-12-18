@@ -1,5 +1,7 @@
 package app.obsilearn.ui
 
+import app.obsilearn.data.Named
+import app.obsi.core.data.TextIndex.Item as IndexItem
 import app.obsilearn.data.searchLessons
 import app.obsi.core.ai.Meaning
 import app.obsi.core.ui.findByMeaning
@@ -43,6 +45,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.School
+import kotlinx.coroutines.isActive
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -102,21 +106,40 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit) 
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     LaunchedEffect(Unit) { sheet.awaitOpen(); runCatching { focus.requestFocus() } }
 
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val courseData by app.courses.state.collectAsState()
+    // Courses, and every file of every course by its name, even one never opened.
+    val named = remember(courseData) {
+        val cs = app.courses.courses
+        cs.map { c -> Named(c.id, c.title, if (isPodcast(app, c)) "Podcast" else "${c.lessons.size} lessons") } to
+            courseFiles(cs).map { f -> Named(f.lessonId, f.title, f.course.title + if (f.title != f.lessonTitle) " · " + f.lessonTitle else "", f.uri, f.ext) }
+    }
     // Not keyed on the list itself: the place of what plays changes it every few seconds.
     val videoKey = remember(videos) { videos.contentKey() }
-    val all by produceState(emptyList<Hit>(), query, videoKey, playlists) {
-        delay(30)
-        value = withContext(Dispatchers.Default) {
+    // The words of every transcript and file are read once, while you start to type, so the first search is quick.
+    LaunchedEffect(Unit) {
+        val job = coroutineContext
+        withContext(Dispatchers.IO) { app.textIndex.warm(videos.map { IndexItem(it.meta.id, it.meta.isFile) }) { job.isActive } }
+    }
+    val all by produceState(emptyList<Hit>(), query, videoKey, playlists, named) {
+        // Wait for a pause in the typing; a newer letter stops a search no one wants any more.
+        delay(150)
+        val job = coroutineContext
+        value = withContext(Dispatchers.IO) {
             val titled = videos.associateBy { it.meta.id }
             // Inside transcripts and files: the phrase as you typed it.
-            val inside = runCatching { app.textIndex.searchLessons(query, videos) }.getOrDefault(emptyList()).mapNotNull { f ->
+            val inside = runCatching { app.textIndex.searchLessons(query, videos, alive = { job.isActive }) }.getOrDefault(emptyList()).mapNotNull { f ->
                 val v = titled[f.id] ?: return@mapNotNull null
                 Hit(
                     HitKind.Text, v.meta.title, app.placeOf(f.id, f.at), snippet = f.snippet,
                     snippetMatch = f.matchStart until (f.matchStart + f.matchLen), score = 30.0, videoId = f.id, sec = f.at,
                 )
             }
-            LibrarySearch.search(query, videos, playlists, place = { v, s -> app.placeOf(v.meta.id, s) }) + inside
+            // A file already opened is a lesson-like item in the list above, so it is not shown twice.
+            val files = named.second.filter { app.fileId(it.id, it.ref) !in titled }
+            (LibrarySearch.search(query, videos, playlists, place = { v, s -> app.placeOf(v.meta.id, s) }) +
+                LibrarySearch.named(query, named.first, HitKind.Course) +
+                LibrarySearch.named(query, files, HitKind.File)).sortedByDescending { it.score } + inside
         }
     }
     // The other Obsi apps answer too, so one search finds everything.
@@ -136,6 +159,8 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit) 
                 nav.openVideo(h.videoId)
             }
             HitKind.Playlist -> onOpenPlaylist(h.ref)
+            HitKind.Course -> nav.openCourse(h.videoId)
+            HitKind.File -> openFile(ctx, app, h.videoId, h.ref, h.title, h.ext)
         }
         onDismiss()
     }
@@ -148,7 +173,7 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit) 
                 singleLine = true,
                 leadingIcon = { Icon(Icons.Rounded.Search, null) },
                 trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, "Clear") } },
-                placeholder = { Text("Search lessons, highlights, notes and files", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                placeholder = { Text("Search courses, lessons, highlights, notes and files", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 shape = MaterialTheme.shapes.extraLarge,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { shown.firstOrNull()?.let { open(it) } }),
@@ -198,6 +223,8 @@ private fun kindLabel(k: HitKind) = when (k) {
     HitKind.Highlight -> "Highlights"
     HitKind.Text -> "Inside"
     HitKind.Playlist -> "Playlists"
+    HitKind.Course -> "Courses"
+    HitKind.File -> "Files"
 }
 
 @Composable
@@ -272,6 +299,12 @@ private fun HitRow(h: Hit, onClick: () -> Unit) {
                 val c = HighlightColors.getOrNull(h.color)?.ui?.let { Color(it) } ?: scheme.primary
                 // The colour you marked it in, the same bar as on the highlights page.
                 Box(Modifier.padding(top = 3.dp).size(width = 4.dp, height = 34.dp).clip(RoundedCornerShape(2.dp)).background(c))
+            }
+            HitKind.Course -> Box(Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)).background(scheme.secondaryContainer), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.School, null, tint = scheme.onSecondaryContainer, modifier = Modifier.size(20.dp))
+            }
+            HitKind.File -> Box(Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)).background(scheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+                Icon(fileIcon(h.ext), null, tint = scheme.primary, modifier = Modifier.size(20.dp))
             }
             HitKind.Playlist -> Box(Modifier.size(38.dp).clip(CircleShape).background(scheme.tertiaryContainer), contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.QueueMusic, null, tint = scheme.onTertiaryContainer, modifier = Modifier.size(20.dp))

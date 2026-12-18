@@ -18,9 +18,10 @@ import app.obsi.core.data.AppSettings
 object ProgressNotes {
     const val END = "%% Write your own notes below this line. ObsiLearn keeps them. %%"
 
-    data class Mark(val done: Boolean, val pos: Double, val at: Long)
+    /** One lesson's line: done, the place, when it played, and when done or not done was last set (0: an older note). */
+    data class Mark(val done: Boolean, val pos: Double, val at: Long, val changed: Long = 0L)
 
-    private val line = Regex("""^\s*- \[( |x|X)\] .*?<!-- ol:(\w+) pos=(\d+(?:\.\d+)?) at=(\d+) -->\s*$""")
+    private val line = Regex("""^\s*- \[( |x|X)\] .*?<!-- ol:(\w+) pos=(\d+(?:\.\d+)?) at=(\d+)(?: d=(\d+))? -->\s*$""")
 
     /** Reads the marks out of a note. Lines you added by hand without a mark are skipped. */
     fun parse(text: String): Map<String, Mark> {
@@ -28,7 +29,7 @@ object ProgressNotes {
         for (l in text.lineSequence()) {
             if (l.trim() == END) break
             val m = line.find(l) ?: continue
-            out[m.groupValues[2]] = Mark(m.groupValues[1] != " ", m.groupValues[3].toDouble(), m.groupValues[4].toLong())
+            out[m.groupValues[2]] = Mark(m.groupValues[1] != " ", m.groupValues[3].toDouble(), m.groupValues[4].toLong(), m.groupValues[5].toLongOrNull() ?: 0L)
         }
         return out
     }
@@ -86,7 +87,10 @@ object ProgressNotes {
                 if (n > 0) append(" · ").append(n).append(if (n == 1) " highlight" else " highlights")
                 val w = rounds.times(l.id)
                 if (w > 1) append(" · watched ").append(w).append(" times")
-                append(" <!-- ol:").append(l.id).append(" pos=").append(pos.toInt()).append(" at=").append(v?.playedAt ?: 0L).append(" -->\n")
+                append(" <!-- ol:").append(l.id).append(" pos=").append(pos.toInt()).append(" at=").append(v?.playedAt ?: 0L)
+                val d = v?.doneChanged ?: 0L
+                if (d > 0) append(" d=").append(d)
+                append(" -->\n")
             }
         }
         append("\n").append(END).append("\n")
@@ -94,41 +98,108 @@ object ProgressNotes {
     }
 
     /**
-     * What to change in the library after reading a note: a lesson ticked there is done here, and a place
-     * saved later there is the place here. Returns lesson id to (done, position, played at), only for changes.
+     * What to change in the library after reading a note. Returns lesson id to the mark to take, only for changes.
+     *
+     * Done and not done: the newer change wins. A box ticked or unticked by hand in Obsidian keeps the time the
+     * app wrote, so a box that differs at the same time was changed there, and that counts too. A change made
+     * here after the note was written is newer, so a note that is a few seconds behind never undoes it.
+     * An older note without times can only tick a lesson, never untick it. The place: the later one wins.
      */
-    fun merge(marks: Map<String, Mark>, videos: Map<String, SavedVideo>): Map<String, Mark> {
+    fun merge(marks: Map<String, Mark>, videos: Map<String, SavedVideo>, now: Long = System.currentTimeMillis()): Map<String, Mark> {
         val out = HashMap<String, Mark>()
         for ((id, m) in marks) {
             val v = videos[id] ?: continue
-            val done = m.done && !v.done
+            val here = v.doneChanged
+            val flip = m.done != v.done && when {
+                m.changed == 0L -> m.done && !v.done
+                else -> m.changed >= here
+            }
             val newer = m.at > v.playedAt && kotlin.math.abs(m.pos - v.positionSec) >= 1
-            if (done || newer) out[id] = Mark(m.done || v.done, if (newer) m.pos else v.positionSec, if (newer) m.at else v.playedAt)
+            if (!flip && !newer) continue
+            val done = if (flip) m.done else v.done
+            // A hand edit has no time of its own: it happened now.
+            val changed = if (flip) (if (m.changed > here) m.changed else now) else v.doneChangedAt
+            out[id] = Mark(done, if (newer) m.pos else v.positionSec, if (newer) m.at else v.playedAt, changed)
         }
         return out
     }
 
+    /**
+     * The note's file name for each course, by course id, without ".md". Two courses with the same name get
+     * a short piece of their id, so they never share one note.
+     */
+    fun names(courses: List<Course>): Map<String, String> {
+        val base = courses.associate { it.id to fileName(it) }
+        val clash = base.values.groupingBy { it.lowercase() }.eachCount()
+        return base.mapValues { (id, n) -> if ((clash[n.lowercase()] ?: 0) > 1) n + " " + id.take(6) else n }
+    }
+
+    private val idLine = Regex("""(?m)^obsilearn: (\w+)\s*$""")
+
+    /** The course id a note says it is for, from its properties. Null for a note that is not a course note. */
+    fun idOf(text: String): String? = idLine.find(text.substringBefore("\n---\n", text))?.groupValues?.get(1)
+
     // ---------- the vault ----------
 
-    fun read(context: Context, s: AppSettings, folder: String, course: Course): String? = runCatching {
-        val dir = app.obsi.core.obsidian.VaultNotes.folder(context, s, folder, false) ?: return null
-        val f = dir.findFile(fileName(course) + ".md") ?: return null
-        context.contentResolver.openInputStream(f.uri)?.bufferedReader()?.use { it.readText() }
-    }.getOrNull()
-
-    /** Writes the note, keeping what you wrote under the end line. False when there is no vault folder. */
     private fun day(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
 
-    fun write(context: Context, s: AppSettings, folder: String, course: Course, videos: Map<String, SavedVideo>, rounds: CourseRounds = CourseRounds()): Boolean = runCatching {
-        val dir = app.obsi.core.obsidian.VaultNotes.folder(context, s, folder, true) ?: return false
-        val name = fileName(course) + ".md"
-        val existing = dir.findFile(name)
-        val old = existing?.let { f -> context.contentResolver.openInputStream(f.uri)?.bufferedReader()?.use { it.readText() } }.orEmpty()
-        val text = render(course, videos, tail(old), System.currentTimeMillis(), rounds)
-        // The same lessons, the same marks: no write, so the vault sync has nothing to send.
-        if (old.isNotEmpty() && old.substringAfter("\n---\n") == text.substringAfter("\n---\n")) return true
-        val f = existing ?: dir.createFile("application/octet-stream", name) ?: return false
-        context.contentResolver.openOutputStream(f.uri, "wt")!!.bufferedWriter().use { it.write(text) }
-        true
-    }.getOrDefault(false)
+    /** The notes folder, or null when there is no vault folder. [courses] are all the courses that get a note. */
+    fun folder(context: Context, s: AppSettings, folder: String, create: Boolean, courses: List<Course>): Folder? =
+        runCatching { app.obsi.core.obsidian.VaultNotes.folder(context, s, folder, create) }.getOrNull()?.let { Folder(context, it, names(courses)) }
+
+    /** Which course a note file is for, by its address. A note's course never changes, so it is read once. */
+    private val idByUri = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /**
+     * The notes folder, listed once for a whole pass over the courses, not once per course.
+     * A course whose note is under another name (renamed, or a name clash came or went) gets it moved.
+     */
+    class Folder internal constructor(private val context: Context, private val dir: DocumentFile, private val names: Map<String, String>) {
+        private val files: HashMap<String, DocumentFile> by lazy {
+            dir.listFiles().filter { it.isFile && it.name != null }.associateByTo(HashMap()) { it.name!!.lowercase() }
+        }
+
+        /** Notes no course is named after, by the course id they say they are for. Read only when one is missing. */
+        private val strays: HashMap<String, DocumentFile> by lazy {
+            val taken = names.values.mapTo(HashSet()) { "$it.md".lowercase() }
+            val out = HashMap<String, DocumentFile>()
+            for ((n, f) in files) {
+                if (!n.endsWith(".md") || n in taken) continue
+                val key = f.uri.toString()
+                // A note that is not a course note is kept as "", so it is not read again on the next pass.
+                val id = idByUri[key] ?: (runCatching { readText(f)?.let(::idOf) }.getOrNull() ?: "").also { idByUri[key] = it }
+                if (id.isNotEmpty()) out[id] = f
+            }
+            out
+        }
+
+        fun nameOf(course: Course): String = names[course.id] ?: fileName(course)
+
+        /** The course's note, moved to its name first when it was under another one. */
+        fun file(course: Course): DocumentFile? {
+            val name = nameOf(course) + ".md"
+            files[name.lowercase()]?.let { return it }
+            val old = strays.remove(course.id) ?: return null
+            files.remove(old.name?.lowercase())
+            if (runCatching { old.renameTo(name) }.getOrDefault(false)) files[name.lowercase()] = old
+            return old
+        }
+
+        private fun readText(f: DocumentFile): String? = context.contentResolver.openInputStream(f.uri)?.bufferedReader()?.use { it.readText() }
+
+        fun read(course: Course): String? = runCatching { file(course)?.let(::readText) }.getOrNull()
+
+        /** Writes the note, keeping what you wrote under the end line. */
+        fun write(course: Course, videos: Map<String, SavedVideo>, rounds: CourseRounds = CourseRounds()): Boolean = runCatching {
+            val existing = file(course)
+            val old = existing?.let(::readText).orEmpty()
+            val text = render(course, videos, tail(old), System.currentTimeMillis(), rounds)
+            // The same lessons, the same marks: no write, so the vault sync has nothing to send.
+            if (old.isNotEmpty() && old.substringAfter("\n---\n") == text.substringAfter("\n---\n")) return true
+            val name = nameOf(course) + ".md"
+            val f = existing ?: dir.createFile("application/octet-stream", name)?.also { files[name.lowercase()] = it } ?: return false
+            context.contentResolver.openOutputStream(f.uri, "wt")!!.bufferedWriter().use { it.write(text) }
+            true
+        }.getOrDefault(false)
+    }
 }

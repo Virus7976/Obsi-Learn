@@ -33,14 +33,14 @@ object Smb {
 
     fun file(s: Source, uri: String): SmbFile = SmbFile(uri, context(s))
 
-    fun list(s: Source): List<Entry> {
+    fun list(s: Source, onFile: () -> Unit = {}): List<Entry> {
         val out = ArrayList<Entry>()
         fun walk(dir: SmbFile, path: List<String>, depth: Int) {
             if (depth > 8) return
             for (f in dir.listFiles()) {
                 val name = f.name.trimEnd('/')
                 if (name.startsWith(".") || name.endsWith("$")) continue
-                if (f.isDirectory) walk(f, path + name, depth + 1) else out += Entry(path + name, f.url.toString(), f.length())
+                if (f.isDirectory) walk(f, path + name, depth + 1) else { out += Entry(path + name, f.url.toString(), f.length()); onFile() }
             }
         }
         try {
@@ -48,6 +48,8 @@ object Smb {
         } catch (e: jcifs.smb.SmbAuthException) {
             throw SourceException("The share did not take that user name and password.")
         } catch (e: jcifs.smb.SmbException) {
+            // Not reached (away from home, server off): keep the network error, so the words say so.
+            if (SourceErrors.unreachable(e)) throw e
             throw SourceException("Could not open the share: " + (e.message ?: "no answer"))
         }
         return out

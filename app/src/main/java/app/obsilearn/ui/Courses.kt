@@ -1,15 +1,17 @@
 package app.obsilearn.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,26 +26,33 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AttachFile
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Replay
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SelectAll
+import androidx.compose.material.icons.rounded.Sell
 import androidx.compose.material.icons.rounded.Subtitles
-import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VerticalAlignTop
+import app.obsi.core.data.Omni
+import app.obsi.core.ui.BackRow
 import app.obsi.core.ui.DrawerMenu
 import app.obsi.core.ui.MenuItem
 import androidx.compose.material3.FilledTonalButton
@@ -52,78 +61,239 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.obsilearn.ObsiLearnApp
-import app.obsi.core.obsidian.Sender
-import app.obsi.core.obsidian.VaultNotes
 import app.obsilearn.data.Course
+import app.obsilearn.data.CourseData
+import app.obsilearn.data.CourseLists
 import app.obsilearn.data.CourseRounds
 import app.obsilearn.data.Lesson
 import app.obsilearn.data.Module
-import app.obsilearn.data.ProgressNotes
 import app.obsilearn.data.SavedVideo
 import app.obsi.core.data.Transcripts
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.launch
 
-/** How far a course is: done lessons, all lessons, and the lesson to go on with. */
-data class CourseProgress(val done: Int, val total: Int, val next: Lesson?, val nextAt: Double) {
+/** How far a course is: done lessons, all lessons, the lesson to go on with, and when a lesson of it last played. */
+data class CourseProgress(val done: Int, val total: Int, val next: Lesson?, val nextAt: Double, val lastPlayed: Long = 0L) {
     val fraction: Float get() = if (total == 0) 0f else done.toFloat() / total
     val percent: Int get() = (fraction * 100).toInt()
+    val finished: Boolean get() = total > 0 && done == total
 }
 
 fun progressOf(c: Course, byId: Map<String, SavedVideo>): CourseProgress {
     val all = c.lessons
     val done = all.count { byId[it.id]?.done == true }
-    // Go on with the lesson you played last, if it is not done. Else the first one not done.
-    val last = all.filter { byId[it.id]?.done != true }.maxByOrNull { byId[it.id]?.playedAt ?: 0L }?.takeIf { (byId[it.id]?.playedAt ?: 0L) > 0 }
-    val next = last ?: all.firstOrNull { byId[it.id]?.done != true }
-    return CourseProgress(done, all.size, next, next?.let { byId[it.id]?.positionSec } ?: 0.0)
+    val next = CourseLists.next(all, { byId[it]?.playedAt ?: 0L }, { byId[it]?.done == true })
+    val last = all.maxOfOrNull { byId[it.id]?.playedAt ?: 0L } ?: 0L
+    return CourseProgress(done, all.size, next, next?.let { byId[it.id]?.positionSec } ?: 0.0, last)
 }
 
-/** The courses on Home. */
+/** What the courses page keeps between frames: the folder you are in, what is unfolded, the course held down. */
+@Stable
+class CourseListState internal constructor(folderState: MutableState<String>) {
+    var folder by folderState
+    var showFinished by mutableStateOf(false)
+    var showHidden by mutableStateOf(false)
+    var sheetFor by mutableStateOf<String?>(null)
+
+    internal var courses: List<Course> = emptyList()
+    internal var hidden: List<Course> = emptyList()
+    internal var progress: Map<String, CourseProgress> = emptyMap()
+    internal var sort: String = CourseLists.RECENT
+    internal var data: CourseData = CourseData()
+    internal var scanning: Set<String> = emptySet()
+
+    /** Back goes up a folder first. */
+    val canGoBack: Boolean get() = folder.isNotEmpty()
+    fun back() { folder = CourseLists.parent(folder) }
+}
+
+/** The courses page's state, with each course's progress worked out once per change, not on every frame. */
+@Composable
+fun rememberCourseListState(app: ObsiLearnApp, courses: List<Course>, byId: Map<String, SavedVideo>): CourseListState {
+    val folder = rememberSaveable { mutableStateOf("") }
+    val state = remember { CourseListState(folder) }
+    val learn by app.learn.state.collectAsState()
+    val data by app.courses.state.collectAsState()
+    val scanning by app.courses.scanning.collectAsState()
+    val hidden = remember(data) { data.courses.filter { it.hidden && !isPodcast(app, it) } }
+    state.progress = remember(courses, hidden, byId) { (courses + hidden).associate { it.id to progressOf(it, byId) } }
+    state.courses = courses
+    state.hidden = hidden
+    state.sort = learn.courseSort
+    state.data = data
+    state.scanning = scanning
+    // The folder you were in lost its last course: go up to one that still has some.
+    LaunchedEffect(courses, state.folder) {
+        while (state.folder.isNotEmpty() && CourseLists.under(courses, state.folder).isEmpty()) state.folder = CourseLists.parent(state.folder)
+    }
+    return state
+}
+
+/** The sheet of the course held down on the courses page. Lines with Undo go to Home's snackbar. */
+@Composable
+fun CourseListSheets(ui: CourseListState) {
+    ui.sheetFor?.let { id -> CourseSheet(id, onDismiss = { ui.sheetFor = null }, onNotice = { t, undo -> if (undo != null) CourseNotice.post(t, undo) }) }
+}
+
+/** The courses on Home: the folders and courses where you are, sorted your way, finished ones last. */
 fun LazyListScope.coursesSection(
     app: ObsiLearnApp,
-    courses: List<Course>,
-    byId: Map<String, SavedVideo>,
+    ui: CourseListState,
     query: String,
     onOpenCourse: (String) -> Unit,
     onPlay: (String) -> Unit,
     onAdd: () -> Unit,
     onManage: () -> Unit,
 ) {
-    val shown = courses.filter { c -> query.isBlank() || c.title.contains(query, true) || c.lessons.any { it.title.contains(query, true) } }
+    val courses = ui.courses
+    val progress = ui.progress
+    fun p(c: Course) = progress[c.id] ?: CourseProgress(0, 0, null, 0.0)
+    fun sorted(list: List<Course>) = CourseLists.sort(list, ui.sort, { p(it).lastPlayed }, { p(it).fraction }, { p(it).finished })
+    val searching = query.isNotBlank()
+    val here = if (searching) "" else ui.folder
+    val (folders, inHere) = if (searching) emptyList<String>() to courses.filter { c -> c.title.contains(query, true) || c.lessons.any { it.title.contains(query, true) } }
+    else CourseLists.at(courses, here)
+
+    if (here.isNotEmpty()) item("courses-folder") {
+        BackRow(CourseLists.name(here), { ui.back() }, CourseLists.under(courses, here).size.let { if (it == 1) "1 course" else "$it courses" })
+    }
     item("courses-label") {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 18.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = if (here.isEmpty()) 18.dp else 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            val n = if (searching) inHere.size else courses.size
             Text(
-                when (courses.size) { 0 -> ""; 1 -> "1 course"; else -> "${courses.size} courses" },
+                if (here.isNotEmpty()) "" else when (n) { 0 -> ""; 1 -> "1 course"; else -> "$n courses" },
                 style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
             )
+            if (courses.size > 1) SortButton(ui.sort) { s -> app.learn.update { it.copy(courseSort = s) } }
             IconButton(onClick = onManage) { Icon(Icons.Rounded.Tune, "Sources, transcripts and vault notes") }
         }
     }
     if (courses.isEmpty()) {
-        item("courses-empty") { NoCourses(onAdd) }
-        return
+        item("courses-empty") {
+            when {
+                ui.data.sources.any { s -> s.id in ui.scanning } -> Quiet("Reading your courses…")
+                ui.hidden.isNotEmpty() -> Quiet("Every course is hidden. Show them below.")
+                else -> NoCourses(onAdd)
+            }
+        }
     }
-    if (shown.isEmpty()) item("courses-none") { Text("No course matches \"$query\".", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-    items(shown, key = { "course-" + it.id }) { c ->
-        CourseCard(app, c, progressOf(c, byId), onOpen = { onOpenCourse(c.id) }, onPlay = onPlay)
+    if (searching && inHere.isEmpty() && courses.isNotEmpty()) item("courses-none") { Quiet("No course matches \"$query\".") }
+
+    items(folders, key = { "folder-$it" }) { f ->
+        val under = CourseLists.under(courses, f)
+        val done = under.sumOf { p(it).done }
+        val total = under.sumOf { p(it).total }
+        FolderCard(CourseLists.name(f), under.size, if (total == 0) 0f else done.toFloat() / total) { ui.folder = f }
+    }
+    val list = sorted(inHere)
+    val open = list.filter { !p(it).finished }
+    val finished = list.filter { p(it).finished }
+    items(open, key = { "course-" + it.id }) { c ->
+        CourseCard(app, c, p(c), onOpen = { onOpenCourse(c.id) }, onHold = { ui.sheetFor = c.id }, onPlay = onPlay)
+    }
+    if (finished.isNotEmpty()) {
+        item("courses-finished") { FoldRow("Finished", finished.size, ui.showFinished || searching) { ui.showFinished = !ui.showFinished } }
+        if (ui.showFinished || searching) items(finished, key = { "course-" + it.id }) { c ->
+            CourseCard(app, c, p(c), onOpen = { onOpenCourse(c.id) }, onHold = { ui.sheetFor = c.id }, onPlay = onPlay)
+        }
+    }
+    if (here.isEmpty() && !searching && ui.hidden.isNotEmpty()) {
+        item("courses-hidden") { FoldRow("Hidden", ui.hidden.size, ui.showHidden) { ui.showHidden = !ui.showHidden } }
+        if (ui.showHidden) items(ui.hidden, key = { "hidden-" + it.id }) { c ->
+            Box(Modifier.alpha(0.6f)) {
+                CourseCard(app, c, p(c), onOpen = { onOpenCourse(c.id) }, onHold = { ui.sheetFor = c.id }, onPlay = onPlay)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Quiet(text: String) =
+    Text(text, Modifier.padding(horizontal = 24.dp, vertical = 16.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+/** The sort, as a small word that opens its three choices right where it is. */
+@Composable
+private fun SortButton(sort: String, onSort: (String) -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { menu = true }) {
+            Text(CourseLists.sorts.firstOrNull { it.first == sort }?.second ?: "Recent", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(Icons.Rounded.ExpandMore, "Sort", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        DrawerMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            CourseLists.sorts.forEach { (id, label) ->
+                MenuItem(
+                    text = { Text(label) },
+                    trailingIcon = { if (id == sort) Icon(Icons.Rounded.CheckCircle, "On", tint = MaterialTheme.colorScheme.primary) },
+                    onClick = { menu = false; onSort(id) },
+                )
+            }
+        }
+    }
+}
+
+/** A quiet line that folds a group of courses away: Finished, Hidden. */
+@Composable
+private fun FoldRow(title: String, count: Int, open: Boolean, onToggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("$title · $count", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (open) "Fold" else "Unfold", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun FolderCard(name: String, count: Int, fraction: Float, onOpen: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        onClick = onOpen, shape = RoundedCornerShape(22.dp), color = scheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+    ) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)).background(scheme.secondaryContainer), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Folder, null, tint = scheme.onSecondaryContainer)
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    (if (count == 1) "1 course" else "$count courses") + " · ${(fraction * 100).toInt()}%",
+                    style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 
@@ -145,12 +315,15 @@ private fun NoCourses(onAdd: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun CourseCard(app: ObsiLearnApp, c: Course, p: CourseProgress, onOpen: () -> Unit, onPlay: (String) -> Unit) {
+private fun CourseCard(app: ObsiLearnApp, c: Course, p: CourseProgress, onOpen: () -> Unit, onHold: () -> Unit, onPlay: (String) -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Surface(
-        onClick = onOpen, shape = RoundedCornerShape(22.dp), color = scheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        shape = RoundedCornerShape(22.dp), color = scheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(22.dp))
+            .combinedClickable(onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onHold() }, onClick = onOpen),
     ) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             CourseCover(app, c, Modifier.size(76.dp).clip(RoundedCornerShape(16.dp)))
@@ -176,7 +349,8 @@ private fun CourseCard(app: ObsiLearnApp, c: Course, p: CourseProgress, onOpen: 
 
 @Composable
 fun CourseCover(app: ObsiLearnApp, c: Course, modifier: Modifier) {
-    val model = remember(c.cover, c.scannedAt) { app.coverModel(c) }
+    val stamp by app.coverStamp.collectAsState()
+    val model = remember(c.cover, c.scannedAt, stamp) { app.coverModel(c) }
     Box(modifier.background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
         if (model != null) AsyncImage(model, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         else Text(
@@ -192,6 +366,7 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
     val app = LocalApp.current
     val nav = LocalNav.current
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val data by app.courses.state.collectAsState()
     val videos by app.library.videos.collectAsState()
     val saved by app.offline.saved.collectAsState()
@@ -201,61 +376,91 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
     val scanning by app.courses.scanning.collectAsState()
     val allRounds by app.rounds.state.collectAsState()
     val rounds = allRounds[courseId] ?: CourseRounds()
-    var askRound by remember { mutableStateOf(false) }
     val course = data.courses.firstOrNull { it.id == courseId }
-    if (course == null) { androidx.compose.runtime.LaunchedEffect(Unit) { onBack() }; return }
+    if (course == null) { LaunchedEffect(Unit) { onBack() }; return }
     val byId = remember(videos) { videos.associateBy { it.meta.id } }
-    val p = progressOf(course, byId)
+    val p = remember(course, byId) { progressOf(course, byId) }
     // Only whether the file is there: decoding every transcript to check would stall the screen.
-    val hasTranscript by androidx.compose.runtime.produceState(emptySet<String>(), course, made) {
+    val hasTranscript by androidx.compose.runtime.produceState(emptySet<String>(), course.lessons, made) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             course.lessons.filter { it.subs.isNotBlank() || app.library.hasTranscript(it.id) }.mapTo(HashSet()) { it.id }
         }
     }
     var menu by remember { mutableStateOf(false) }
+    var sheet by remember { mutableStateOf(false) }
+    var lessonSheet by remember { mutableStateOf<String?>(null) }
     var open by rememberSaveable(courseId) { mutableStateOf(setOf<String>()) }
-    val ids = course.lessons.map { it.id }
+    var picked by rememberSaveable(courseId) { mutableStateOf(listOf<String>()) }
+    var searchOpen by rememberSaveable(courseId) { mutableStateOf(false) }
+    var query by rememberSaveable(courseId) { mutableStateOf("") }
+    val ids = remember(course) { course.lessons.map { it.id } }
+    val offlineCount = remember(saved, ids) { ids.count { it in saved } }
+    val selecting = picked.isNotEmpty()
+    val pickedSet = remember(picked) { picked.toHashSet() }
+    val snackbar = remember { SnackbarHostState() }
     fun say(t: String) = android.widget.Toast.makeText(ctx, t, android.widget.Toast.LENGTH_SHORT).show()
+    fun notice(text: String, undo: (() -> Unit)?) {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            val r = snackbar.showSnackbar(text, actionLabel = if (undo != null) "Undo" else null, duration = SnackbarDuration.Short)
+            if (r == SnackbarResult.ActionPerformed) undo?.invoke()
+        }
+    }
+    fun markDone(list: Collection<String>, done: Boolean) {
+        val undo = app.setDoneWithUndo(list, done)
+        notice(doneWords(list.size, done), undo)
+    }
+    fun togglePick(id: String) { picked = if (id in pickedSet) picked - id else picked + id }
 
+    BackHandler(enabled = selecting || searchOpen) {
+        if (selecting) picked = emptyList() else { searchOpen = false; query = "" }
+    }
+
+    // Searching: only the lessons whose names have the letters typed, in course order, in their modules.
+    val q = query.trim()
+    val shown: List<Pair<Module, List<Lesson>>> = remember(course, q) {
+        if (q.isEmpty()) course.modules.map { it to it.lessons }
+        else course.modules.map { m -> m to m.lessons.filter { Omni.fuzzy(it.title, q) != null } }.filter { it.second.isNotEmpty() }
+    }
+
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
-            Text(course.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (selecting) Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { picked = emptyList() }) { Icon(Icons.Rounded.Close, "Stop selecting") }
+            Text("${picked.size} selected", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            IconButton(onClick = { markDone(picked, true); picked = emptyList() }) { Icon(Icons.Rounded.CheckCircle, "Mark done") }
+            IconButton(onClick = { markDone(picked, false); picked = emptyList() }) { Icon(Icons.Rounded.RadioButtonUnchecked, "Mark not done") }
+            IconButton(onClick = { app.offline.saveAll(picked, audioOnly = false); say("Saving ${picked.size} for offline."); picked = emptyList() }) { Icon(Icons.Rounded.Download, "Save offline") }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
                 DrawerMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    MenuRow("Save all for offline", Icons.Rounded.Download) { menu = false; app.offline.saveAll(ids, audioOnly = false) }
-                    MenuRow("Save all as audio only", Icons.Rounded.Headphones) { menu = false; app.offline.saveAll(ids, audioOnly = true) }
+                    MenuRow("Select up to here", Icons.Rounded.VerticalAlignTop) { menu = false; picked = CourseLists.upTo(course.lessons, pickedSet).toList() }
+                    MenuRow("Select all", Icons.Rounded.SelectAll) { menu = false; picked = ids }
+                    MenuRow("Make transcripts", Icons.Rounded.Subtitles) { menu = false; app.transcriber.start(picked); picked = emptyList() }
+                    if (picked.size == 1) MenuRow("Note, tags, queue", Icons.Rounded.Sell) { menu = false; lessonSheet = picked.first(); picked = emptyList() }
+                }
+            }
+        } else Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+            Text(course.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (course.lessons.size > 8) IconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) query = "" }) { Icon(Icons.Rounded.Search, "Find a lesson") }
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
+                DrawerMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    MenuRow("Course options", Icons.Rounded.Tune) { menu = false; sheet = true }
                     MenuRow("Make all transcripts", Icons.Rounded.Subtitles) { menu = false; app.transcriber.start(ids) }
                     MenuRow("Make files searchable", Icons.Rounded.Search) { menu = false; say("Reading the course files…"); app.indexFiles(course.id) { say(it) } }
-                    HorizontalDivider()
-                    MenuRow(if (p.done == p.total) "Mark all not done" else "Mark all done", Icons.Rounded.CheckCircle) {
-                        menu = false; val all = p.done == p.total; app.setDone(ids, !all)
-                    }
-                    MenuRow("Start a new round", Icons.Rounded.Replay) { menu = false; askRound = true }
-                    if (app.courses.source(course.sourceId)?.kind !in setOf("hub", "links", "feed"))
-                        MenuRow("Change how it is shown", Icons.Rounded.Tune) { menu = false; SetupNav.open(course.sourceId) }
                     MenuRow("Read the source again", Icons.Rounded.Refresh) { menu = false; app.rescan(course.sourceId) { say(it) } }
-                    if (ids.any { it in saved }) MenuRow("Remove offline copies", Icons.Rounded.DownloadDone) { menu = false; ids.forEach { app.offline.remove(it) } }
-                    MenuRow("Open the course note", Icons.Rounded.Description) {
-                        menu = false
-                        val s = app.settings.value
-                        if (!VaultNotes.hasVault(s)) say("Pick your vault folder first: Settings, then Obsidian.")
-                        else Sender.openNote(ctx, VaultNotes.vaultName(s), app.notesFolder() + "/" + ProgressNotes.fileName(course))
-                    }
-                    MenuRow("Hide this course", Icons.Rounded.VisibilityOff) { menu = false; app.courses.editCourse(course.id) { it.copy(hidden = true) }; onBack() }
                 }
             }
         }
-        if (askRound) androidx.compose.material3.AlertDialog(
-            onDismissRequest = { askRound = false },
-            title = { Text("Start round ${rounds.current + 1}?") },
-            text = { Text("Every lesson starts again, not done. Round ${rounds.current} is kept, with ${p.done} of ${p.total} done. Your highlights and notes stay.") },
-            confirmButton = { androidx.compose.material3.TextButton(onClick = { askRound = false; app.startNewRound(course.id) }) { Text("Start round ${rounds.current + 1}") } },
-            dismissButton = { androidx.compose.material3.TextButton(onClick = { askRound = false }) { Text("Cancel") } },
-        )
+        if (searchOpen && !selecting) {
+            val focus = remember { FocusRequester() }
+            LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+            Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(focus)) { PillField(query, { query = it }, "Find a lesson") }
+        }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 32.dp)) {
-            item("head") {
+            if (q.isEmpty()) item("head") {
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CourseCover(app, course, Modifier.size(88.dp).clip(RoundedCornerShape(18.dp)))
@@ -267,18 +472,18 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
                             )
                             Text(
                                 "${course.modules.size} module${if (course.modules.size == 1) "" else "s"} · ${p.percent}%" +
-                                    (if (saved.keys.count { it in ids } > 0) " · ${saved.keys.count { it in ids }} offline" else ""),
+                                    (if (offlineCount > 0) " · $offlineCount offline" else ""),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             if (course.sourceId in scanning) Text("Reading the source…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                     LinearProgressIndicator(progress = { p.fraction }, modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape), drawStopIndicator = {})
-                    if (p.total > 0 && p.done == p.total) {
-                        FilledTonalButton(onClick = { askRound = true }, modifier = Modifier.fillMaxWidth()) {
+                    if (p.finished) {
+                        FilledTonalButton(onClick = { sheet = true }, modifier = Modifier.fillMaxWidth()) {
                             Icon(Icons.Rounded.Replay, null)
                             Spacer(Modifier.width(8.dp))
-                            Text("You finished it. Watch it again: round ${rounds.current + 1}")
+                            Text("Finished. Start round ${rounds.current + 1}")
                         }
                     }
                     if (rounds.past.isNotEmpty()) Text(
@@ -297,28 +502,50 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
                             )
                         }
                     }
+                    if (p.total == 0) Text("No lessons in this course yet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            for (m in course.modules) {
-                val expanded = course.modules.size == 1 || m.id in open || (m.id !in open && "-" + m.id !in open && m.lessons.any { it.id == p.next?.id })
+            if (q.isNotEmpty() && shown.isEmpty()) item("none") {
+                Text("No lesson matches \"$q\".", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            fun isOpen(m: Module) = q.isNotEmpty() || course.modules.size == 1 || m.id in open ||
+                (m.id !in open && "-" + m.id !in open && m.lessons.any { it.id == p.next?.id })
+            if (q.isEmpty() && course.modules.size > 2) item("fold") {
+                val allOpen = course.modules.all { isOpen(it) }
+                Row(Modifier.fillMaxWidth().padding(end = 8.dp), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = {
+                        open = if (allOpen) course.modules.mapTo(HashSet()) { "-" + it.id } else course.modules.mapTo(HashSet()) { it.id }
+                    }) { Text(if (allOpen) "Fold all" else "Unfold all", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+            }
+            for ((m, lessons) in shown) {
+                val expanded = isOpen(m)
                 item("m-" + m.id) {
-                    ModuleHeader(app, m, byId, expanded, onToggle = {
+                    ModuleHeader(app, m, byId, expanded, onDone = { list, done -> markDone(list, done) }, onToggle = {
                         open = if (expanded) (open - m.id) + ("-" + m.id) else (open - ("-" + m.id)) + m.id
                     })
                 }
                 if (expanded) {
-                    items(m.lessons, key = { "l-" + it.id }) { l ->
+                    items(lessons, key = { "l-" + it.id }) { l ->
                         LessonRow(
                             app, l, byId[l.id], saved[l.id], saving[l.id], writing[l.id], l.id in hasTranscript, rounds.times(l.id),
-                            onOpen = { nav.openVideo(l.id) },
+                            selecting = selecting, picked = l.id in pickedSet,
+                            onOpen = { if (selecting) togglePick(l.id) else nav.openVideo(l.id) },
+                            onHold = { togglePick(l.id) },
+                            onTick = { markDone(listOf(l.id), byId[l.id]?.done != true) },
+                            onMore = { lessonSheet = l.id },
                         )
                     }
                     val owner = m.lessons.firstOrNull()?.id ?: course.lessons.firstOrNull()?.id
-                    if (m.resources.isNotEmpty() && owner != null) item("r-" + m.id) { Files(app, owner, m.resources) }
+                    if (q.isEmpty() && m.resources.isNotEmpty() && owner != null) item("r-" + m.id) { Files(app, owner, m.resources) }
                 }
             }
         }
     }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 8.dp))
+    }
+    if (sheet) CourseSheet(course.id, onDismiss = { sheet = false }, onNotice = { t, u -> notice(t, u) }, onHidden = onBack)
+    lessonSheet?.let { id -> VideoActionsSheet(id, onDismiss = { lessonSheet = null }) }
 }
 
 private fun roundDate(ms: Long): String =
@@ -330,7 +557,14 @@ private fun MenuRow(text: String, icon: ImageVector, onClick: () -> Unit) =
     MenuItem(text = { Text(text) }, leadingIcon = { Icon(icon, null) }, onClick = onClick)
 
 @Composable
-private fun ModuleHeader(app: ObsiLearnApp, m: Module, byId: Map<String, SavedVideo>, expanded: Boolean, onToggle: () -> Unit) {
+private fun ModuleHeader(
+    app: ObsiLearnApp,
+    m: Module,
+    byId: Map<String, SavedVideo>,
+    expanded: Boolean,
+    onDone: (List<String>, Boolean) -> Unit,
+    onToggle: () -> Unit,
+) {
     var menu by remember { mutableStateOf(false) }
     val ids = m.lessons.map { it.id }
     val done = ids.count { byId[it]?.done == true }
@@ -338,25 +572,29 @@ private fun ModuleHeader(app: ObsiLearnApp, m: Module, byId: Map<String, SavedVi
         Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(start = 20.dp, end = 4.dp, top = 14.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(m.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text("$done of ${ids.size} done", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (ids.isNotEmpty()) LinearProgressIndicator(
+                progress = { done.toFloat() / ids.size }, modifier = Modifier.fillMaxWidth(0.5f).height(3.dp).clip(CircleShape), drawStopIndicator = {},
+            )
         }
-        Box {
+        if (ids.isNotEmpty()) Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Module options") }
             DrawerMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                MenuRow(if (done == ids.size) "Mark module not done" else "Mark module done", Icons.Rounded.CheckCircle) {
+                    menu = false; onDone(ids, done != ids.size)
+                }
                 MenuRow("Save module for offline", Icons.Rounded.Download) { menu = false; app.offline.saveAll(ids, false) }
                 MenuRow("Save module as audio only", Icons.Rounded.Headphones) { menu = false; app.offline.saveAll(ids, true) }
                 MenuRow("Make transcripts", Icons.Rounded.Subtitles) { menu = false; app.transcriber.start(ids) }
-                MenuRow(if (done == ids.size) "Mark module not done" else "Mark module done", Icons.Rounded.CheckCircle) {
-                    menu = false; val all = done == ids.size; app.setDone(ids, !all)
-                }
             }
         }
         Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (expanded) "Fold" else "Unfold", Modifier.padding(end = 12.dp))
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LessonRow(
     app: ObsiLearnApp,
@@ -367,19 +605,30 @@ private fun LessonRow(
     writing: Float?,
     hasTranscript: Boolean,
     watched: Int,
+    selecting: Boolean,
+    picked: Boolean,
     onOpen: () -> Unit,
+    onHold: () -> Unit,
+    onTick: () -> Unit,
+    onMore: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val ctx = LocalContext.current
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     var menu by remember { mutableStateOf(false) }
     val done = v?.done == true
     val pos = v?.positionSec ?: 0.0
     val dur = v?.meta?.durationSec ?: 0
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp).animateContentSize(),
+        Modifier.fillMaxWidth()
+            .background(if (picked) scheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+            .combinedClickable(onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onHold() }, onClick = onOpen)
+            .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp).animateContentSize(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = { app.setDone(l.id, !done) }) {
+        if (selecting) IconButton(onClick = onOpen) {
+            Icon(if (picked) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank, if (picked) "Selected" else "Not selected", tint = if (picked) scheme.primary else scheme.outline)
+        } else IconButton(onClick = onTick) {
             Icon(
                 if (done) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
                 if (done) "Done. Tap to mark not done." else "Not done. Tap to mark done.",
@@ -413,9 +662,10 @@ private fun LessonRow(
                 progress = { (pos / dur).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth(0.6f).height(3.dp).clip(CircleShape), drawStopIndicator = {},
             )
         }
-        Box {
+        if (!selecting) Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Lesson options") }
             DrawerMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                MenuRow("Note, tags, queue", Icons.Rounded.Sell) { menu = false; onMore() }
                 if (l.media.isBlank() && (l.page.isNotBlank() || l.resources.isNotEmpty())) {
                     if (offlineMode == null) MenuRow("Save for offline", Icons.Rounded.Download) { menu = false; app.offline.saveAll(listOf(l.id), false) }
                     else MenuRow("Remove offline copy", Icons.Rounded.DownloadDone) { menu = false; app.offline.remove(l.id) }
@@ -431,7 +681,15 @@ private fun LessonRow(
                     if (writing != null) MenuRow("Stop the transcript", Icons.Rounded.Subtitles) { menu = false; app.transcriber.cancel(l.id) }
                 }
                 if (l.page.isNotBlank()) MenuRow("Open the lesson page", Icons.Rounded.Description) { menu = false; openFile(ctx, app, l.id, l.page, l.title, "html") }
-                l.resources.forEach { r -> MenuRow(r.title + " (" + r.ext.uppercase() + ")", Icons.Rounded.AttachFile) { menu = false; openFile(ctx, app, l.id, r.uri, r.title, r.ext) } }
+                if (l.resources.isNotEmpty()) {
+                    HorizontalDivider()
+                    // A long list gets a box to type in, like every picker in the Obsi apps.
+                    var find by remember { mutableStateOf("") }
+                    if (l.resources.size > 6) Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) { PillField(find, { find = it }, "Find a file") }
+                    val files = if (find.isBlank()) l.resources
+                    else l.resources.mapNotNull { r -> Omni.fuzzy(r.title, find.trim())?.let { r to it.score } }.sortedByDescending { it.second }.map { it.first }
+                    files.forEach { r -> MenuRow(r.title + " (" + r.ext.uppercase() + ")", Icons.Rounded.AttachFile) { menu = false; openFile(ctx, app, l.id, r.uri, r.title, r.ext) } }
+                }
             }
         }
     }

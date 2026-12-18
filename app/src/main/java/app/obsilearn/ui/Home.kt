@@ -1,5 +1,6 @@
 package app.obsilearn.ui
 
+import app.obsilearn.data.SourceRules
 import app.obsi.core.widget.WidgetActions
 
 import app.obsi.core.speech.ReadAloud
@@ -195,26 +196,33 @@ fun HomeScreen(
     val showFiles = tab == "files"
     val showPodcasts = tab == "podcasts"
     // New episodes are fetched when the tab opens, at most every ten minutes.
-    LaunchedEffect(showPodcasts) {
-        if (showPodcasts && System.currentTimeMillis() - lastPodcastCheck > 10 * 60_000L) {
-            lastPodcastCheck = System.currentTimeMillis()
-            app.courses.state.value.sources.filter { it.kind == "feed" }.forEach { runCatching { app.courses.scan(it.id) } }
-        }
-    }
+    LaunchedEffect(showPodcasts) { if (showPodcasts) app.refreshFeeds() }
+    val scanningSources by app.courses.scanning.collectAsState()
     var fileKind by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("all") }
+    var fileSort by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("course") }
     val courseState by app.courses.state.collectAsState()
     val savedOffline by app.offline.saved.collectAsState()
     val offlineFiles by app.offline.files.collectAsState()
     val allFiles = remember(courseState) { courseFiles(app.courses.courses) }
+    // The courses page: its folders, sort, and the sheet of a course held down.
+    val courseUi = rememberCourseListState(app, courseList, byId)
     OnChanged(tab) { query = ""; page = null }
-    androidx.activity.compose.BackHandler(enabled = query.isNotEmpty() || page != null || openPlaylist != null || (showPodcasts && openShow != null)) {
+    androidx.activity.compose.BackHandler(enabled = query.isNotEmpty() || page != null || openPlaylist != null || (showPodcasts && openShow != null) || (showLibrary && courseUi.canGoBack)) {
         when {
             query.isNotEmpty() -> query = ""
             showPodcasts && openShow != null -> openShow = null
             openPlaylist != null -> openPlaylist = null
-            else -> page = null
+            page != null -> page = null
+            else -> courseUi.back()
         }
     }
+    // Lessons of hidden courses stay out of Pick up where you left off. Worked out once per change, not per frame.
+    val hiddenLessons = remember(courseState) { courseState.courses.filter { it.hidden }.flatMapTo(HashSet()) { c -> c.lessons.map { it.id } } }
+    val libraryList = remember(videos) { videos.filter { it.playlistId.isEmpty() } }
+    val resumeList = remember(libraryList, nowId, hiddenLessons) {
+        libraryList.filter { !it.done && it.positionSec > 5 && it.resumeSec > 0.0 && it.meta.id != nowId && it.meta.id !in hiddenLessons }.sortedByDescending { maxOf(it.playedAt, it.updatedAt) }
+    }
+    val highlightCount = remember(videoKey) { videos.sumOf { v -> v.highlights.count { it.text.isNotBlank() || it.note.isNotBlank() } } }
     // A new search starts at the top, where the search box is, not wherever the list was scrolled to.
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     OnChanged("$tab|$query") { listState.scrollToItem(0) }
@@ -241,9 +249,13 @@ fun HomeScreen(
                 app.updates.check()
                 app.pullProgressNotes()
                 scope.launch {
-                    val failed = app.courses.scanAll()
+                    // A home server while you are away is left for later, not reported as a failure.
+                    val net = runCatching { SourceErrors.network?.invoke() }.getOrNull()
+                    val away = app.courses.state.value.sources.filterNot { SourceRules.reachable(it, net) }
+                    val failed = app.courses.scanAll(skip = { s -> away.any { it.id == s.id } })
                     refreshing = false
-                    SourceErrors.refreshFailed(failed.map { (s, e) -> s.name to SourceErrors.say(e, s) })?.let {
+                    (SourceErrors.refreshFailed(failed.map { (s, e) -> s.name to SourceErrors.say(e, s) })
+                        ?: away.takeIf { it.isNotEmpty() }?.let { a -> "Not read: ${a.joinToString(", ") { it.name }}. They are read on their own Wi-Fi." })?.let {
                         snackbar.currentSnackbarData?.dismiss()
                         snackbar.showSnackbar(it, withDismissAction = true, duration = androidx.compose.material3.SnackbarDuration.Long)
                     }
@@ -291,12 +303,12 @@ fun HomeScreen(
                 }
             }
 
-            val libraryVideos = videos.filter { it.playlistId.isEmpty() }
+            val libraryVideos = libraryList
             val inPlaylist = showLibrary && openPlaylist != null && playlists.any { it.id == openPlaylist }
             val searching = query.isNotBlank()
             val browsing = showLibrary && !inPlaylist && !searching && page == null
             // What is playing now is in the bar at the bottom already.
-            val resumeAll = libraryVideos.filter { !it.done && it.positionSec > 5 && it.resumeSec > 0.0 && it.meta.id != nowId }.sortedByDescending { maxOf(it.playedAt, it.updatedAt) }
+            val resumeAll = resumeList
             val pinned = libraryVideos.filter { it.pinned }
             val onMoreVideo: (String) -> Unit = { actionsInPlaylist = false; actionsFor = it }
             val rowPad = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp)
@@ -310,7 +322,7 @@ fun HomeScreen(
             }
 
             // One card for everything about highlights: browse them, or go through the ones that are due.
-            val savedCount = videos.sumOf { v -> v.highlights.count { it.text.isNotBlank() || it.note.isNotBlank() } }
+            val savedCount = highlightCount
             if (browsing && savedCount > 0) item("highlights") {
                 androidx.compose.material3.Surface(
                     onClick = nav.openHighlights, shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceContainer,
@@ -343,6 +355,7 @@ fun HomeScreen(
                 page == "playlists" -> playlists.size
                 page == "resume" -> resumeAll.size
                 page == "pinned" -> pinned.size
+                showLibrary && !inPlaylist && page == null -> courseList.size
                 else -> 0
             }
             if (listSize >= 8 || query.isNotEmpty()) item("search") {
@@ -358,9 +371,9 @@ fun HomeScreen(
             }
 
             if (showFiles) filesTab(
-                files = if (query.isBlank()) allFiles else allFiles.filter { it.title.contains(query, true) || it.lessonTitle.contains(query, true) || it.course.title.contains(query, true) },
+                files = if (query.isBlank()) allFiles else allFiles.filter { matchesQuery(query, it.title, it.lessonTitle, it.course.title) },
                 items = videos.associateBy { it.meta.id }, fileId = app::fileId, offline = { f -> app.offline.fileSaved(f.lessonId, f.uri, offlineFiles) },
-                kind = fileKind, onKind = { fileKind = it },
+                kind = fileKind, onKind = { fileKind = it }, sort = fileSort, onSort = { fileSort = it },
                 onOpen = { f -> openFile(ctx, app, f.lessonId, f.uri, f.title, f.ext) },
                 // Hold a file for the same sheet as a lesson: done, tags, playlists, context, its note.
                 onMore = { f -> app.fileItem(f.lessonId, f.uri, f.title, f.ext)?.let { actionsInPlaylist = false; actionsFor = it } },
@@ -370,6 +383,18 @@ fun HomeScreen(
                 shows = shows, byId = byId, open = openShow, onOpenShow = { openShow = it }, onPlay = onOpen,
                 onAdd = { addPodcastOpen = true },
                 onRemove = { s -> openShow = null; app.courses.removeSource(s.source.id) },
+                onMore = { id -> actionsInPlaylist = false; actionsFor = id },
+                onMarkPlayed = { ids ->
+                    app.setDone(ids, true)
+                    scope.launch {
+                        snackbar.currentSnackbarData?.dismiss()
+                        val r = snackbar.showSnackbar(if (ids.size == 1) "Marked 1 as played" else "Marked ${ids.size} as played", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
+                        if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) app.setDone(ids, false)
+                    }
+                },
+                onSave = { ids -> app.offline.saveAll(ids, audioOnly = false) },
+                onCheck = { app.refreshFeeds(force = true) },
+                checking = scanningSources,
             )
 
             if (showQueue) queueTab(
@@ -428,7 +453,7 @@ fun HomeScreen(
             }
 
             if (showLibrary && !inPlaylist && page == null) {
-                coursesSection(app, courseList, byId, query, onOpenCourse = nav.openCourse, onPlay = onOpen, onAdd = { addOpen = true }, onManage = nav.openLearnSettings)
+                coursesSection(app, courseUi, query, onOpenCourse = nav.openCourse, onPlay = onOpen, onAdd = { addOpen = true }, onManage = nav.openLearnSettings)
             }
         }
         }
@@ -449,6 +474,19 @@ fun HomeScreen(
 
         if (addOpen) AddSourceSheet(onDismiss = { addOpen = false })
 
+        CourseListSheets(courseUi)
+        // A course hidden, moved, renamed or marked from its sheet or its page: one line here, with Undo.
+        LaunchedEffect(Unit) {
+            CourseNotice.pending.collect { n ->
+                if (n == null) return@collect
+                CourseNotice.pending.value = null
+                scope.launch {
+                    snackbar.currentSnackbarData?.dismiss()
+                    val r = snackbar.showSnackbar(n.first, actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
+                    if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) n.second()
+                }
+            }
+        }
         actionsFor?.let { id -> VideoActionsSheet(id, inPlaylist = actionsInPlaylist, pending = actionsMeta, onDismiss = { actionsFor = null }) }
 
         StatusBarScrim()
@@ -461,7 +499,7 @@ fun HomeScreen(
             tabs = if (tabbed) ({
                 BottomTabs(visibleTabs, tab.takeIf { it in visibleTabs } ?: visibleTabs.first(), queue.size) { id ->
                     if (tab != id) tab = id
-                    else if (openPlaylist != null || page != null) { openPlaylist = null; page = null }
+                    else if (openPlaylist != null || page != null || courseUi.canGoBack) { openPlaylist = null; page = null; courseUi.folder = "" }
                     else scope.launch { listState.animateScrollToItem(0) }
                 }
             }) else null,
@@ -805,5 +843,3 @@ private fun SectionHeader(title: String, count: Int, always: Boolean = false, li
     }
 }
 
-/** When the Podcasts tab last asked the feeds for new episodes, so switching tabs does not ask again. */
-private var lastPodcastCheck = 0L

@@ -171,6 +171,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
+import app.obsi.core.player.QuickHighlight
+import app.obsi.core.ai.Ai
+import app.obsi.core.data.Line
+import app.obsilearn.data.LessonSteps
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 
 private enum class Status { Loading, Ready, Failed }
 
@@ -181,8 +190,11 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     val settings by app.settings.state.collectAsState()
-    val videos by app.library.videos.collectAsState()
-    val video = videos.firstOrNull { it.meta.id == videoId }
+    // Only this lesson's own changes redraw the screen, not every change in the library.
+    val videoState = remember(videoId) {
+        app.library.videos.map { l -> l.firstOrNull { it.meta.id == videoId } }.distinctUntilChanged()
+    }.collectAsState(app.library.get(videoId))
+    val video = videoState.value
     if (video == null) {
         LaunchedEffect(Unit) { onBack() }
         return
@@ -215,6 +227,9 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     var immersive by remember { mutableStateOf(false) }
     // Full screen watching: the phone turns sideways and the picture takes everything.
     var watchFull by remember(videoId) { mutableStateOf(false) }
+    // The app is a small window: only the picture shows.
+    val inPip by Pip.on.collectAsState()
+    DisposableEffect(Unit) { Pip.lessonShowing = true; onDispose { Pip.lessonShowing = false } }
     androidx.activity.compose.BackHandler(enabled = immersive) { immersive = false }
     androidx.activity.compose.BackHandler(enabled = watchFull) { watchFull = false }
     val activity = remember(ctx) {
@@ -226,7 +241,9 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
         if (watchFull) activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         onDispose { activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
     }
-    val barsOff = immersive || watchFull
+    val barsOff = immersive || watchFull || inPip
+    // The picture takes the whole screen: full screen watching, or the small window.
+    val pictureOnly = watchFull || inPip
     androidx.compose.runtime.DisposableEffect(barsOff) {
         val window = activity?.window
         val controller = window?.let { androidx.core.view.WindowInsetsControllerCompat(it, it.decorView) }
@@ -241,9 +258,13 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
 
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= 33 &&
+        // Asked once, the first time a lesson opens. After that it is the phone's settings.
+        if (Build.VERSION.SDK_INT >= 33 && !app.learn.value.askedNotify &&
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        ) {
+            app.learn.update { it.copy(askedNotify = true) }
+            notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 
     // Start the audio right away. The transcript can arrive later.
@@ -276,10 +297,11 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
             status = Status.Failed
         }
     }
-    // A transcript made in the background shows up as soon as it is ready.
-    val made by app.transcriber.done.collectAsState()
-    LaunchedEffect(made) {
-        if (transcript == null && videoId in made) withContext(Dispatchers.IO) { app.library.loadTranscript(videoId) }?.let { transcript = it; status = Status.Ready }
+    // A transcript made in the background shows up as soon as it is ready. So does one made again or refined.
+    val madeAt by app.transcriber.madeAt.collectAsState()
+    val madeHere = madeAt[videoId]
+    LaunchedEffect(madeHere) {
+        if (madeHere != null) withContext(Dispatchers.IO) { app.library.loadTranscript(videoId) }?.let { transcript = it; status = Status.Ready }
     }
 
     // Playback keeps its own place while it runs. This catches a seek made while paused.
@@ -332,7 +354,13 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     )
 
     var tview by remember { mutableStateOf<TranscriptView?>(null) }
-    LaunchedEffect(playerError) { if (playerError != null) app.updates.checkSoon() }
+    LaunchedEffect(playerError) {
+        if (playerError != null) {
+            app.updates.checkSoon()
+            // In full screen there is no room for what went wrong, so the screen comes back to say it.
+            watchFull = false
+        }
+    }
     // "Show the video" is a setting. Otherwise the reader is listen-only and has no picture.
     var videoAsked by remember(videoId) { mutableStateOf(false) }
     // Coming back to a video that already plays must not restart it just to show the picture.
@@ -420,9 +448,41 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     val pictureOn by remember { derivedStateOf { ps.value.videoOn } }
     LaunchedEffect(pictureOn) { if (!pictureOn) watchFull = false }
 
+    // The lessons before and after this one in its course, for Previous and Next in the menu.
+    val nav = LocalNav.current
+    val prevHere = remember(videoId) { app.prevLesson(videoId) }
+    val nextHere = remember(videoId) { app.nextLesson(videoId) }
+    // A reading lesson waiting after an ended lesson belongs to that lesson's screen only.
+    DisposableEffect(videoId) {
+        onDispose { if (app.nextReading.value != null && app.nextReading.value == nextHere?.id) app.nextReading.value = null }
+    }
+
+    // Mark this moment: the sentence being said is kept, and its note opens with the keyboard up.
+    var markedNow by remember(videoId) { mutableStateOf<String?>(null) }
+    fun markNow() {
+        if (app.player.state.value.videoId != videoId) { scope.launch { snackbar.showSnackbar("Play this lesson first.") }; return }
+        val before = app.library.get(videoId)?.highlights?.mapTo(HashSet()) { it.id }.orEmpty()
+        val said = QuickHighlight.run(app.lockHost)
+        val now = app.library.get(videoId)?.highlights.orEmpty()
+        val h = now.firstOrNull { it.id !in before } ?: Highlights.at(now, activeWord)
+        if (h == null) { scope.launch { snackbar.showSnackbar(said) }; return }
+        markedNow = h.id
+        editingId = h.id
+        if (h.w0 >= 0) tview?.let { tv -> tv.post { tv.startResize(h.id, h.w0..h.w1) } }
+    }
+
+    // In full screen, the line being said shows over the picture. Laid out off the main thread, only when needed.
+    val captionLines by produceState<List<Line>>(emptyList(), transcript, watchFull) {
+        val t = transcript
+        value = if (watchFull && t != null) withContext(Dispatchers.Default) { Transcripts.toLines(t.cues, 0, emptyList()) } else emptyList()
+    }
+    val captionNow: (() -> String?)? = remember(captionLines) {
+        if (captionLines.isEmpty()) null else ({ LessonSteps.captionAt(captionLines, ps.value.positionSec) })
+    }
+
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            Spacer(Modifier.height(if (immersive) 28.dp else if (watchFull) 0.dp else WindowInsets.statusBars.asPaddingValues().calculateTopPadding()))
+            Spacer(Modifier.height(if (immersive) 28.dp else if (pictureOnly) 0.dp else WindowInsets.statusBars.asPaddingValues().calculateTopPadding()))
             val noPicture by remember { derivedStateOf { ps.value.noPicture } }
             LaunchedEffect(noPicture) { if (noPicture) snackbar.showSnackbar("This lesson has sound only.") }
             if (!immersive) ReaderHeader(
@@ -432,12 +492,18 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                 pinned = pinned, onPin = { pinned = !pinned; if (pinned) collapsed = false },
                 chapters = video.chapters,
                 onJump = { noteJump(it); app.player.seekTo(it) },
-                full = watchFull, onFull = { collapsed = false; editingId = null; searching = false; watchFull = !watchFull },
+                full = pictureOnly, onFull = { collapsed = false; editingId = null; searching = false; watchFull = !watchFull },
                 menuOpen = menu, onMenu = { menu = it },
+                caption = captionNow,
+                bare = inPip,
             ) {
                 // Quick buttons you pick, then one row per group. See LessonMenu.kt.
                 val watching = ps.value.videoOn
-                val quick = listOf(
+                val loopWhole by app.player.loop.collectAsState()
+                val loopPart by app.player.abLoop.collectAsState()
+                val sleepAt by app.player.sleepAt.collectAsState()
+                val aiOn by Ai.usable.collectAsState()
+                val quick = listOfNotNull(
                     QuickAction("find", "Find", Icons.Rounded.Search, on = searching) { menu = false; searching = true },
                     QuickAction("follow", "Follow", Icons.Rounded.MyLocation, on = settings.autoScroll) { app.settings.update { it.copy(autoScroll = !it.autoScroll) } },
                     QuickAction("text", "Text only", Icons.Rounded.Fullscreen) { menu = false; immersive = true },
@@ -446,15 +512,25 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                         enabled = watching || !ps.value.noPicture,
                     ) { menu = false; app.player.setVideo(!watching) },
                     QuickAction("done", "Done", Icons.Rounded.TaskAlt, on = video.done) { app.setDone(videoId, !video.done) },
-                    QuickAction("refine", "Refine", Icons.Rounded.AutoFixHigh, enabled = transcript != null) { menu = false; app.transcriber.refine(videoId) },
+                    // AI only shows when an AI is set up and working.
+                    if (aiOn) QuickAction("refine", "Refine", Icons.Rounded.AutoFixHigh, enabled = transcript != null) { menu = false; app.transcriber.refine(videoId) } else null,
                     QuickAction("note", "Note", Icons.Rounded.Sell) { menu = false; showActions = true },
                     QuickAction("about", "About", Icons.Rounded.Description) { menu = false; showAbout = true },
                     QuickAction("speed", "Speed", Icons.Rounded.Speed) { menu = false; showPlayback = true },
-                    QuickAction("sleep", "Sleep", Icons.Rounded.Bedtime, on = app.player.sleepAt.value != 0L) { menu = false; showPlayback = true },
-                    QuickAction("loop", "Loop", Icons.Rounded.Repeat, on = app.player.looping) { if (app.player.looping) app.player.loopOff() else app.player.setLoop(true) },
+                    QuickAction("sleep", "Sleep", Icons.Rounded.Bedtime, on = sleepAt != 0L) { menu = false; showPlayback = true },
+                    QuickAction("loop", "Loop", Icons.Rounded.Repeat, on = loopWhole || loopPart != null) { if (app.player.looping) app.player.loopOff() else app.player.setLoop(true) },
+                    QuickAction("mark", "Mark", Icons.Rounded.BookmarkAdd, rowLabel = "Mark this moment") { menu = false; markNow() },
+                    QuickAction("prev", "Previous", Icons.Rounded.SkipPrevious, enabled = prevHere != null, rowLabel = "Previous lesson") {
+                        menu = false; prevHere?.let { nav.openVideo(it.id) }
+                    },
+                    QuickAction("next", "Next", Icons.Rounded.SkipNext, enabled = nextHere != null, rowLabel = "Next lesson") {
+                        menu = false; app.nextReading.value = null; nextHere?.let { nav.openVideo(it.id) }
+                    },
                 )
                 LessonMenuItems(
                     videoId = videoId, done = video.done, hasTranscript = transcript != null, quick = quick,
+                    // Always in reach, as rows, when not picked for the top.
+                    always = listOfNotNull("mark", "prev".takeIf { prevHere != null }, "next".takeIf { nextHere != null }),
                     close = { menu = false }, onAbout = { showAbout = true }, onActions = { showActions = true },
                     onPlayback = { showPlayback = true },
                     openFile = { uri, title, ext -> openFile(ctx, app, videoId, uri, title, ext) },
@@ -556,7 +632,15 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                         },
                     )
                 } else if (status == Status.Failed) {
-                    SongNotes(video, failure, now = { ps.value.positionSec }, onSeek = { seek(it) }, onRetry = { retry++ })
+                    SongNotes(
+                        video, failure, now = { ps.value.positionSec }, onSeek = { seek(it) }, onRetry = { retry++ },
+                        onDeleted = { h ->
+                            scope.launch {
+                                val r = snackbar.showSnackbar("Note deleted", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
+                                if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) app.library.edit(videoId) { v -> v.copy(highlights = v.highlights + h) }
+                            }
+                        },
+                    )
                 } else {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator() }
                 }
@@ -564,7 +648,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                 val ended by remember { derivedStateOf { ps.value.ended } }
                 val nextReading by app.nextReading.collectAsState()
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = (atEnd || ended || nextReading != null) && editingId == null && !searching,
+                    visible = (atEnd || ended || (nextReading != null && nextReading == nextHere?.id)) && editingId == null && !searching,
                     modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp),
                     enter = androidx.compose.animation.slideInVertically { it } + fadeIn(),
                     exit = androidx.compose.animation.slideOutVertically { it } + fadeOut(),
@@ -574,10 +658,14 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
             val editing = video.highlights.firstOrNull { it.id == editingId }
             // Tags and links come from the vault you save to.
             val noteVault = settings.linkedVault(settings.vault) ?: settings.vaultFolders.keys.firstOrNull()
-            val tagPool = remember(editingId, noteVault) {
-                app.library.videos.value.flatMap { v -> v.highlights.flatMap { it.tags } }
-                    .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key } +
-                    (noteVault?.let { app.vaults.indexes.value[it]?.tags?.keys }.orEmpty())
+            // Counted off the main thread, when a note bar opens: it reads every highlight in the library.
+            val tagPool by produceState(emptyList<String>(), editingId != null, noteVault) {
+                if (editingId == null) return@produceState
+                value = withContext(Dispatchers.Default) {
+                    app.library.videos.value.flatMap { v -> v.highlights.flatMap { it.tags } }
+                        .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key } +
+                        (noteVault?.let { app.vaults.indexes.value[it]?.tags?.keys }.orEmpty())
+                }
             }
             AnimatedVisibility(
                 visible = editing != null,
@@ -590,7 +678,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     HighlightNoteBar(
                         itemId = videoId,
                         h = h,
-                        focusNow = settings.noteAfterHighlight && h.id == justMade && h.note.isBlank(),
+                        focusNow = ((settings.noteAfterHighlight && h.id == justMade) || h.id == markedNow) && h.note.isBlank(),
                         onNote = { text -> app.library.edit(videoId) { v -> v.copy(highlights = v.highlights.map { if (it.id == h.id) it.copy(note = text) else it }) } },
                         tags = h.tags,
                         onTags = { t -> app.library.edit(videoId) { v -> v.copy(highlights = v.highlights.map { if (it.id == h.id) it.copy(tags = t) else it }) } },
@@ -682,7 +770,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                 delay(250)
             }
         }
-        val offerNow = away && wordOffScreen && settings.autoScroll && editingId == null && !watchFull
+        val offerNow = away && wordOffScreen && settings.autoScroll && editingId == null && !pictureOnly
         AnimatedVisibility(
             visible = offerNow,
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = bottomGap),
@@ -694,7 +782,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
         var lastJump by remember { mutableStateOf(0.0) }
         jumpedFrom?.let { lastJump = it }
         AnimatedVisibility(
-            visible = jumpedFrom != null && !offerNow && editingId == null && !watchFull,
+            visible = jumpedFrom != null && !offerNow && editingId == null && !pictureOnly,
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = bottomGap),
             enter = fadeIn() + androidx.compose.animation.scaleIn(initialScale = 0.85f),
             exit = fadeOut() + androidx.compose.animation.scaleOut(targetScale = 0.85f),
@@ -782,24 +870,44 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     if (showChapters) {
         val sheet = rememberModalBottomSheetState()
         SmoothSheet(onDismissRequest = { showChapters = false }, sheetState = sheet) {
-            Column(Modifier.padding(bottom = 24.dp).verticalScroll(rememberScrollState())) {
+            // A long list gets a find box, like every picker in the Obsi apps. It opens at the chapter playing now.
+            var find by remember { mutableStateOf("") }
+            val shown = remember(video.chapters, find) {
+                val all = video.chapters.withIndex().toList()
+                if (find.isBlank()) all
+                else all.mapNotNull { c -> Omni.fuzzy(c.value.title, find.trim())?.let { c to it.score } }.sortedByDescending { it.second }.map { it.first }
+            }
+            val list = androidx.compose.foundation.lazy.rememberLazyListState(
+                initialFirstVisibleItemIndex = (LessonSteps.chapterToShow(activeChapter, video.chapters.size) - 2).coerceAtLeast(0),
+            )
+            Column(Modifier.padding(bottom = 24.dp)) {
                 Text("Chapters", Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
-                video.chapters.forEachIndexed { i, c ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable {
-                            showChapters = false
-                            seek(c.start)
-                            doc?.let { d -> d.wordAtTime(c.start).takeIf { it >= 0 }?.let { tview?.scrollToWord(it) } }
-                        }.padding(horizontal = 24.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            Transcripts.formatTime(c.start),
-                            Modifier.width(64.dp),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (i == activeChapter) scheme.primary else scheme.onSurfaceVariant,
-                        )
-                        Text(c.title, style = MaterialTheme.typography.bodyLarge)
+                if (video.chapters.size > 8) SearchField(find, { find = it }, "Find a chapter")
+                if (find.isNotBlank() && shown.isEmpty()) Text(
+                    "No chapter has that name.", Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+                    style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
+                )
+                LazyColumn(Modifier.weight(1f, fill = false), state = list) {
+                    items(shown, key = { it.index }) { (i, c) ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                showChapters = false
+                                seek(c.start)
+                                doc?.let { d -> d.wordAtTime(c.start).takeIf { it >= 0 }?.let { tview?.scrollToWord(it) } }
+                            }.padding(horizontal = 24.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                Transcripts.formatTime(c.start),
+                                Modifier.width(64.dp),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (i == activeChapter) scheme.primary else scheme.onSurfaceVariant,
+                            )
+                            Text(
+                                c.title, style = MaterialTheme.typography.bodyLarge,
+                                color = if (i == activeChapter) scheme.primary else scheme.onSurface,
+                            )
+                        }
                     }
                 }
             }

@@ -72,8 +72,13 @@ data class SavedVideo(
     val playedAt: Long = 0L,
     /** For a file: how many times you read it to the end. */
     val reads: Int = 0,
+    /** When it last became done or not done, so the newer change wins between phones. 0: not known. */
+    val doneChangedAt: Long = 0L,
 ) {
     val done: Boolean get() = doneAt > 0
+
+    /** When done or not done was last set: the stamp, or for older data the day it was done. */
+    val doneChanged: Long get() = maxOf(doneChangedAt, doneAt)
 
     /** Where to start. A video you finished starts over, so it does not end again in a few seconds. */
     val resumeSec: Double

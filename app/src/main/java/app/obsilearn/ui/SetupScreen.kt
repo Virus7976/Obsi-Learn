@@ -72,7 +72,8 @@ fun SetupScreen(sourceId: String, onDone: () -> Unit) {
 
     fun save() {
         app.courses.editSource(sourceId) { draft.copy(setUp = true) }
-        app.rescan(sourceId)
+        // The files are already read: lay them out again at once. Only when they are not known is the source read again.
+        if (app.courses.relayout(sourceId) == null) app.rescan(sourceId)
         onDone()
     }
 

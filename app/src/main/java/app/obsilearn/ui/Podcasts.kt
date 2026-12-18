@@ -2,6 +2,7 @@ package app.obsilearn.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Podcasts
@@ -92,6 +100,16 @@ fun isPodcast(app: ObsiLearnApp, c: Course) = app.courses.source(c.sourceId)?.ki
 /** Not played yet: not done, and stopped in the first seconds or not started. */
 private fun fresh(id: String, byId: Map<String, SavedVideo>) = byId[id].let { it == null || (!it.done && it.positionSec < 5) }
 
+/** New: not played, and out since you followed the show. The back catalogue of a show you just followed is not new. */
+private fun isNew(e: Lesson, show: Show, byId: Map<String, SavedVideo>) =
+    app.obsilearn.data.SourceRules.isNewEpisode(e.published, show.source.addedAt, fresh(e.id, byId))
+
+/** How a show's episodes are listed. Kept while the app runs. */
+object PodcastView {
+    var oldestFirst by mutableStateOf(false)
+    var hidePlayed by mutableStateOf(false)
+}
+
 /**
  * The Podcasts tab: new episodes from every show first, then the shows. A show opens to all its episodes.
  * An episode opens in the player with its transcript, to highlight what was said.
@@ -104,6 +122,16 @@ fun LazyListScope.podcastsTab(
     onPlay: (String) -> Unit,
     onAdd: () -> Unit,
     onRemove: (Show) -> Unit,
+    /** Hold an episode: the same sheet as a lesson (played, offline, queue, playlists). */
+    onMore: (String) -> Unit = {},
+    /** Episodes marked played, all at once. */
+    onMarkPlayed: (List<String>) -> Unit = {},
+    /** Episodes to save for offline. */
+    onSave: (List<String>) -> Unit = {},
+    /** Look for new episodes now. */
+    onCheck: () -> Unit = {},
+    /** Source ids being read right now. */
+    checking: Set<String> = emptySet(),
 ) {
     if (shows.isEmpty()) {
         item("pod-empty") {
@@ -124,36 +152,48 @@ fun LazyListScope.podcastsTab(
     }
     val show = shows.firstOrNull { it.course.id == open }
     if (show != null) {
-        item("pod-show-head") { BackRow(show.course.title, { onOpenShow(null) }, "${show.episodes.size} episodes") }
+        item("pod-show-head") {
+            ShowHeader(
+                show, byId, checking = show.source.id in checking, onBack = { onOpenShow(null) },
+                onMarkPlayed = onMarkPlayed, onSave = onSave, onCheck = onCheck, onRemove = onRemove,
+            )
+        }
         item("pod-show-actions") {
             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val next = show.episodes.firstOrNull { fresh(it.id, byId) }
                 if (next != null) Button(onClick = { onPlay(next.id) }) { Text("Play newest") }
-                TextButton(onClick = { onRemove(show) }) { Text("Unfollow") }
             }
         }
-        items(show.episodes, key = { "pe" + it.id }) { e -> EpisodeRow(e, show, byId[e.id], showName = false) { onPlay(e.id) } }
+        val list = (if (PodcastView.oldestFirst) show.episodes.reversed() else show.episodes)
+            .let { l -> if (PodcastView.hidePlayed) l.filter { byId[it.id]?.done != true } else l }
+        if (list.isEmpty()) item("pe-none") {
+            Text("Every episode is played.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        items(list, key = { "pe" + it.id }) { e -> EpisodeRow(e, show, byId[e.id], showName = false, onMore = { onMore(e.id) }) { onPlay(e.id) } }
         return
     }
 
     val latest = shows.flatMap { s -> s.episodes.take(20).map { s to it } }
-        .filter { (_, e) -> fresh(e.id, byId) }
+        .filter { (s, e) -> isNew(e, s, byId) }
         .sortedByDescending { it.second.published }
         .take(8)
     if (latest.isNotEmpty()) {
         item("pod-new-head") {
             Text("New episodes", Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.titleMedium)
         }
-        items(latest, key = { "pn" + it.second.id }) { (s, e) -> EpisodeRow(e, s, byId[e.id], showName = true) { onPlay(e.id) } }
+        items(latest, key = { "pn" + it.second.id }) { (s, e) -> EpisodeRow(e, s, byId[e.id], showName = true, onMore = { onMore(e.id) }) { onPlay(e.id) } }
     }
     item("pod-shows-head") {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Shows", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Column(Modifier.weight(1f)) {
+                Text("Shows", style = MaterialTheme.typography.titleMedium)
+                if (shows.any { it.source.id in checking }) Text("Looking for new episodes…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             TextButton(onClick = onAdd) { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Add") }
         }
     }
     items(shows, key = { "ps" + it.course.id }) { s ->
-        val new = s.episodes.count { fresh(it.id, byId) }
+        val new = s.episodes.count { isNew(it, s, byId) }
         Row(
             Modifier.fillMaxWidth().clickable { onOpenShow(s.course.id) }.padding(horizontal = 20.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -163,7 +203,7 @@ fun LazyListScope.podcastsTab(
             Column(Modifier.weight(1f)) {
                 Text(s.course.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
-                    listOfNotNull("${s.episodes.size} episodes", if (new > 0) "$new not played" else null).joinToString("  ·  "),
+                    listOfNotNull("${s.episodes.size} episodes", if (new > 0) "$new new" else null).joinToString("  ·  "),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -180,14 +220,53 @@ private fun Cover(url: String, size: Int) {
     }
 }
 
+/** A show's top row: back, its name, and a menu with what you do to the whole show. */
 @Composable
-private fun EpisodeRow(e: Lesson, show: Show, v: SavedVideo?, showName: Boolean, onClick: () -> Unit) {
+private fun ShowHeader(
+    show: Show, byId: Map<String, SavedVideo>, checking: Boolean, onBack: () -> Unit,
+    onMarkPlayed: (List<String>) -> Unit, onSave: (List<String>) -> Unit, onCheck: () -> Unit, onRemove: (Show) -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf(false) }
+    val unplayed = show.episodes.filter { byId[it.id]?.done != true }.map { it.id }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) {
+            BackRow(show.course.title, onBack, if (checking) "Looking for new episodes…" else "${show.episodes.size} episodes")
+        }
+        Box(Modifier.padding(end = 8.dp)) {
+            IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
+            app.obsi.core.ui.DrawerMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                Item(if (PodcastView.oldestFirst) "Newest first" else "Oldest first", Icons.Rounded.SwapVert) { menu = false; PodcastView.oldestFirst = !PodcastView.oldestFirst }
+                Item(if (PodcastView.hidePlayed) "Show played" else "Hide played", Icons.Rounded.FilterList) { menu = false; PodcastView.hidePlayed = !PodcastView.hidePlayed }
+                if (unplayed.isNotEmpty()) Item("Mark all played", Icons.Rounded.DoneAll) { menu = false; onMarkPlayed(unplayed) }
+                if (unplayed.isNotEmpty()) Item("Save unplayed for offline", Icons.Rounded.Download) { menu = false; onSave(unplayed) }
+                Item("Look for new episodes", Icons.Rounded.Refresh) { menu = false; onCheck() }
+                Item("Unfollow", Icons.Rounded.DeleteOutline) { menu = false; asking = true }
+            }
+        }
+    }
+    if (asking) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { asking = false },
+        title = { Text("Unfollow ${show.course.title}?") },
+        text = { Text("Its episodes leave ObsiLearn, and its note goes to the vault's trash, where you can get it back. Episodes with your highlights stay.") },
+        confirmButton = { TextButton(onClick = { asking = false; onRemove(show) }) { Text("Unfollow") } },
+        dismissButton = { TextButton(onClick = { asking = false }) { Text("Keep") } },
+    )
+}
+
+@Composable
+private fun Item(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) =
+    app.obsi.core.ui.MenuItem(text = { Text(text) }, leadingIcon = { Icon(icon, null) }, onClick = onClick)
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun EpisodeRow(e: Lesson, show: Show, v: SavedVideo?, showName: Boolean, onMore: () -> Unit = {}, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val done = v?.done == true
     val total = (e.duration.takeIf { it > 0 } ?: v?.meta?.durationSec ?: 0).toDouble()
     val at = v?.positionSec ?: 0.0
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().combinedClickable(onLongClick = onMore, onClick = onClick).padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.Top,
     ) {
         Cover(show.course.cover, 52)
@@ -273,6 +352,10 @@ fun AddPodcastSheet(onDismiss: () -> Unit, onAdded: (String) -> Unit) {
     var text by remember { mutableStateOf("") }
     var adding by remember { mutableStateOf<String?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
+    // Closed while a follow runs: the follow goes on, and how it went is said in a toast.
+    val shown = remember { booleanArrayOf(true) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { shown[0] = false } }
+    fun say(t: String) = android.widget.Toast.makeText(app, t, android.widget.Toast.LENGTH_LONG).show()
     val isAddress = text.trim().let { it.startsWith("http://", true) || it.startsWith("https://", true) }
     val results by produceState<Result<List<Found>>?>(null, text) {
         val t = text.trim()
@@ -288,13 +371,15 @@ fun AddPodcastSheet(onDismiss: () -> Unit, onAdded: (String) -> Unit) {
         if (following != null) { adding = null; onAdded(following.id); return }
         val s = Source("feed-" + System.currentTimeMillis().toString(36), "feed", name.ifBlank { feed }, feed.trim(), addedAt = System.currentTimeMillis())
         app.courses.addSource(s)
-        scope.launch {
+        // In the app's scope: closing the sheet must not stop the follow halfway.
+        app.appScope.launch(Dispatchers.Main) {
             val r = runCatching { app.courses.scan(s.id) }
             adding = null
-            if (r.isSuccess) onAdded(s.id)
+            if (r.isSuccess) { if (shown[0]) onAdded(s.id) else say("Following ${app.courses.courses.firstOrNull { it.sourceId == s.id }?.title ?: s.name}.") }
             else {
                 app.courses.removeSource(s.id)
-                problem = "Could not read that show's feed. " + SourceErrors.say(r.exceptionOrNull() ?: Exception())
+                val why = "Could not read that show's feed. " + SourceErrors.say(r.exceptionOrNull() ?: Exception(), s)
+                if (shown[0]) problem = why else say(why)
             }
         }
     }

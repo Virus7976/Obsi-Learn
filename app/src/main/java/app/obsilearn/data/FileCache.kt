@@ -20,6 +20,17 @@ object FileCache {
         }
     }
 
+    /** Deletes the folders in [dir] used longest ago until they fit in [max]: one folder per PDF's pictures. */
+    fun trimFolders(dir: File, max: Long = 200L * 1024 * 1024) {
+        val folders = dir.listFiles().orEmpty().filter { it.isDirectory }.map { it to it.walkBottomUp().filter { f -> f.isFile }.sumOf { f -> f.length() } }
+        var total = folders.sumOf { it.second }
+        if (total <= max) return
+        for ((f, n) in folders.sortedBy { it.first.lastModified() }) {
+            if (total <= max) break
+            if (f.deleteRecursively()) total -= n
+        }
+    }
+
     /** Moves [from] to [to]. A rename can fail (a file in the way, another disk): then it is copied. */
     fun move(from: File, to: File) {
         if (from.renameTo(to)) return
