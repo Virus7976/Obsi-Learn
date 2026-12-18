@@ -1,5 +1,9 @@
 package app.obsilearn
 
+import app.obsi.core.widget.ContinueText
+import app.obsi.core.widget.WidgetSource
+import app.obsi.core.widget.widgetDeck
+
 import app.obsilearn.data.searchLessons
 import app.obsi.core.data.Transcripts
 
@@ -31,7 +35,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp {
+class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, WidgetSource {
     override lateinit var settings: SettingsStore
         private set
     lateinit var library: Library
@@ -811,6 +815,16 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp {
     }
 
     override fun previewLockScreen(context: android.content.Context) = LockScreenActivity.launch(context)
+
+    // ---------- the home-screen widgets (the work is in obsi-core) ----------
+
+    /** The lessons Home lists under "Pick up where you left off", the one playing too. */
+    override suspend fun recent(context: android.content.Context, n: Int) = library.videos.value
+        .filter { it.playlistId.isEmpty() && !it.done && it.positionSec > 5 && it.resumeSec > 0.0 }
+        .sortedByDescending { maxOf(it.playedAt, it.updatedAt) }.take(n)
+        .map { ContinueText.timed(it.meta.id, it.meta.title, it.positionSec, it.meta.durationSec.toDouble()) }
+
+    override fun reviewDeck() = reviews.widgetDeck(library.videos.value) { it.meta.title }
 
     // ---------- the shared player's service and lock screen ----------
 
