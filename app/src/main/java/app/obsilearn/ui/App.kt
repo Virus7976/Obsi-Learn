@@ -219,7 +219,8 @@ fun AppRoot(app: ObsiLearnApp, incomingLink: String?, onLinkConsumed: () -> Unit
             // Self-healing: when a new release is found (for example a playback fix), say so right away.
             val update by app.updates.state.collectAsState()
             var later by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
-            (update as? app.obsi.core.update.UpdateState.Available)?.info?.let { info ->
+            // A skipped version does not pop up. Settings still shows it.
+            (update as? app.obsi.core.update.UpdateState.Available)?.takeIf { !it.skipped }?.info?.let { info ->
                 if (later != info.version) {
                     androidx.compose.material3.AlertDialog(
                         onDismissRequest = { later = info.version },
