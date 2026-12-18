@@ -682,7 +682,7 @@ private fun VideoCard(v: SavedVideo, onMore: (String) -> Unit, pinned: Boolean =
 private fun BottomTabs(ids: List<String>, selected: String, queueCount: Int, onSelect: (String) -> Unit) =
     FloatingTabs(
         ids.map { id ->
-            val n = if (id == "queue") queueCount else 0
+            val n = 0
             TabItem(id, HomeTabs.getValue(id), tabIcon(id), n.takeIf { it > 0 }?.toString())
         },
         selected, onSelect,
