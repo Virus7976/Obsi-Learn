@@ -391,10 +391,10 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     // Playback waits only while you are in the note box, not every time a highlight is made.
     var pausedForNote by remember { mutableStateOf(false) }
     val typing = editingId != null && noteFocused
-    LaunchedEffect(searching) { if (searching) collapsed = true }
+    // A pinned video stays big. Making a highlight or a note never folds the video.
+    LaunchedEffect(searching) { if (searching && !pinned) collapsed = true }
     LaunchedEffect(typing) {
         if (typing) {
-            collapsed = true
             if (settings.pauseWhileNoting && app.player.state.value.playing) { app.player.pause(); pausedForNote = true }
         } else if (pausedForNote) {
             pausedForNote = false
