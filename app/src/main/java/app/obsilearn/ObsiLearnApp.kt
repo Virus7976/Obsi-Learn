@@ -314,10 +314,14 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
             }
         }
 
-        // Time spent, for the shared stats: counted while something plays, in the app or in the background.
+        // Time spent, for the shared stats: counted from when it starts playing to when it stops, in the app or in
+        // the background. Nothing wakes every 15 seconds any more; the time is written on pause and every few minutes.
         appScope.launch {
-            val log = app.obsi.core.data.Activity.log(this@ObsiLearnApp)
-            while (true) { kotlinx.coroutines.delay(15_000); player.state.value.let { p -> if (p.playing) log.addTime(15, if (p.videoId.orEmpty() in app.obsilearn.ui.privateLessonIds(this@ObsiLearnApp)) "" else p.title) } }
+            val key = Any()
+            player.state.map { p -> Triple(p.playing, p.videoId.orEmpty(), p.title) }.distinctUntilChanged().collect { (playing, id, shown) ->
+                val title = if (id in app.obsilearn.ui.privateLessonIds(this@ObsiLearnApp)) "" else shown
+                if (playing) app.obsi.core.data.TimeCount.begin(this@ObsiLearnApp, key, title) else app.obsi.core.data.TimeCount.end(key)
+            }
         }
         // Long saves and transcripts keep running with the app in the background.
         appScope.launch {
@@ -368,7 +372,8 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
             first = { id -> autoClip(id, quiet = true) },
             waitingFile = java.io.File(filesDir, "notes-waiting.json"),
         )
-        player.onPosition = { id, sec -> library.edit(id) { it.copy(positionSec = sec, playedAt = System.currentTimeMillis()) } }
+        // The place goes to its own small file, not into the whole library each time. See Library.setPlace.
+        player.onPosition = { id, sec -> library.setPlace(id, sec) }
         // Each course keeps its own speed: set it once, and every lesson of that course plays at it.
         player.speedFor = { id -> courses.find(id)?.first?.id?.let { learn.value.speeds[it] } }
         player.onSpeed = { id, speed ->

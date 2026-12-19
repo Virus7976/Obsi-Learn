@@ -29,7 +29,10 @@ class Library(private val context: Context) :
     /**
      * Empty at first, then filled once the file is read off the main thread, so a big library never holds
      * up the app's start. Every change waits for the read, so an empty list can never be written over it.
+     * The playing place of each lesson is in its own small file (see PlaceStore). The player saves the place
+     * every 45 seconds; that used to rewrite the whole library and its backup copy each time.
      */
+    private val places = PlaceStore(File(context.filesDir, "positions.json"))
     private val _state = MutableStateFlow<List<SavedVideo>>(emptyList())
     val videos: StateFlow<List<SavedVideo>> = _state.asStateFlow()
 
@@ -42,9 +45,20 @@ class Library(private val context: Context) :
     private val lock = Any()
 
     init {
+        // The last place reaches its file when the app leaves the screen.
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
+                override fun onStop(owner: androidx.lifecycle.LifecycleOwner) { places.flushNow() }
+            })
+        }
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                readOrNull()?.let { _state.value = it }
+                readOrNull()?.let { file ->
+                    val saved = runCatching { places.all() }.getOrDefault(emptyMap())
+                    val inFile = file.associateBy { it.meta.id }
+                    places.prune { id, p -> inFile[id]?.let { p.at > it.playedAt } ?: false }
+                    _state.value = PlaceStore.mergeInto(file, saved, { it.meta.id }, { it.playedAt }) { v, p -> v.copy(positionSec = p.sec, playedAt = p.at) }
+                }
             } finally {
                 _loaded.value = true
                 loadLatch.countDown()
@@ -60,6 +74,16 @@ class Library(private val context: Context) :
 
     /** The whole list, once the file has been read. Waits for it: call off the main thread only. */
     fun loadedVideos(): List<SavedVideo> { waitRead(); return _state.value }
+
+    /**
+     * The lesson's playing place. Kept in memory and in the small place file; the library file takes it with
+     * its next real change. Never waits for the read or the lock, so the player never stalls: a place set
+     * while a change is being written can be missed in memory only, and the place file still has it.
+     */
+    fun setPlace(id: String, sec: Double, at: Long = System.currentTimeMillis()) {
+        places.put(id, sec, at)
+        _state.update { list -> list.map { if (it.meta.id == id) it.copy(positionSec = sec, playedAt = at) else it } }
+    }
 
     override fun encode(value: List<SavedVideo>) = storeJson.encodeToString(ListSerializer(SavedVideo.serializer()), value)
     override fun decode(text: String) = storeJson.decodeFromString(ListSerializer(SavedVideo.serializer()), text)
@@ -150,6 +174,8 @@ class Library(private val context: Context) :
      * A highlight that went gets a removal mark, so it does not come back from another phone.
      */
     private fun stamped(old: SavedVideo, new: SavedVideo, now: Long): SavedVideo {
+        // The place was set by an edit (start over): an older one in the place file must not come back.
+        if (old.positionSec != new.positionSec) places.drop(new.meta.id)
         val marked = withGoneMarks(old, new, now)
         return if (old.done != marked.done && old.doneChangedAt == marked.doneChangedAt) marked.copy(doneChangedAt = now) else marked
     }
@@ -173,7 +199,8 @@ class Library(private val context: Context) :
 
     fun saveTranscript(id: String, data: TranscriptData) {
         runCatching {
-            File(transcriptDir(), "$id.json").writeText(storeJson.encodeToString(TranscriptData.serializer(), data))
+            // Written whole or not at all: a phone that dies mid-write never leaves half a transcript.
+            StoreFiles.writeAtomic(File(transcriptDir(), "$id.json"), storeJson.encodeToString(TranscriptData.serializer(), data))
         }
     }
 
