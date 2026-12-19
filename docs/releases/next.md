@@ -23,3 +23,9 @@
 - Moving a course: type a few letters to find a folder, or type a new name to make it. A course's folder now shows as "Design › Type".
 - Podcasts can go in folders too. Hold a show to rename it, move it to a folder, save it offline or make it private. The tab has a New folder button.
 - A private folder hides every course or podcast in it until you open Settings › Private.
+- Find the source: hold a highlight in Highlights (or tap ⋮, or the globe button in the note bar) and pick Find the source. The app looks the words up on Wikiquote and names who first said them.
+- The answer shows with Use this and Not right. Not right is remembered.
+- Quotes in lessons that hold many people's words, and highlights set out as quotes, are looked up by themselves in the background.
+- Under each quote: "— Name". Tap it to open the Wikiquote page. A guess reads "Maybe: …" and is never written into your notes.
+- Each source gets its own note in Obsi/Sources, shared by all three apps, with a link back to each highlight.
+- Search finds a highlight by who said it.
