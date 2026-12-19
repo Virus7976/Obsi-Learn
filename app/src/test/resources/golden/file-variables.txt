@@ -10,8 +10,7 @@ date = 2026-01-02T03:04:05Z
 time = 2026-01-02T03:04:05Z
 description = 
 fullDescription = 
-content = > ![](file:///pics/a%20b.png)
-> [Start of the PDF](obsilearn://file/file0000001?t=0)
+content = > ![](file:///pics/a%20b.png) [Start of the PDF ↗](obsilearn://file/file0000001?t=0)
 
 pic note
 
@@ -34,8 +33,7 @@ note #idea #big-one
 > Said right after the break.
 
 ^hl-e
-highlights = > ![](file:///pics/a%20b.png)
-> [Start of the PDF](obsilearn://file/file0000001?t=0)
+highlights = > ![](file:///pics/a%20b.png) [Start of the PDF ↗](obsilearn://file/file0000001?t=0)
 
 pic note
 
