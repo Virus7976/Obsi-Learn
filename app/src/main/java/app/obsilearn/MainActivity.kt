@@ -118,10 +118,23 @@ class MainActivity : ComponentActivity() {
             return null
         }
         if (uri.scheme == "content") return text.trim()
-        // An article, video site or Bible link goes to the app that reads it.
+        // An article or video site link goes to the app that reads it, when that app is on the phone.
         if (app.obsi.core.link.Links.route(this, intent, text)) { routedAway = true; return null }
-        return app.obsi.core.link.Links.firstLink(text)
+        val link = app.obsi.core.link.Links.firstLink(text)
+        if (link == null) { say("There is no link in that text. Share a link to a video or audio file."); return null }
+        // A YouTube video or a web page with no app here to read it: ObsiLearn plays files, so it says so.
+        val to = app.obsi.core.link.Links.target(text)
+        if (to != null && to != app.obsi.core.Brand.app && intent.getStringExtra(app.obsi.core.link.Links.EXTRA_FROM) == null) {
+            say(
+                if (to == app.obsi.core.ObsiApp.Tube) "That is a YouTube video. ObsiLearn adds video and audio files, so it cannot add this. ObsiTube opens YouTube videos."
+                else "That is a web page. ObsiLearn adds video and audio files, so it cannot add this. ObsiRead opens web pages.",
+            )
+            return null
+        }
+        return link
     }
+
+    private fun say(text: String) = android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_LONG).show()
 
     /** Another Obsi app asked to open one of our videos, at a highlight. */
     private fun openFrom(intent: Intent?) {
