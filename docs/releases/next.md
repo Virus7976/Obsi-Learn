@@ -1,3 +1,14 @@
 - A highlight's note bar has a Share button: Share as a card, Share as text or Copy.
 - Share as a card opens a card editor with a live preview: background, font, size, alignment, quote marks, what shows, and the shape. Then Share, Save to photos or Copy image.
 - The Highlights page and Review offer "Share as a card" next to "Share as text".
+- A lesson's menu now has Play next and Add to queue side by side. No more holding to choose.
+- A lesson already queued shows Remove from queue in that spot; Play next moves it up.
+- Play next several times in a row: they play in the order you picked them.
+- Adding shows a small one-line note ("Added to queue" or "Playing next") with Undo, gone after 3 seconds.
+- A playlist page: Play next and Add to queue buttons.
+- Settings › Queue is gone: it is not needed any more.
+- A lesson's menu is short now: Play next, Add to queue, Watch later; then Add to a playlist, Mark as done, Share (for lessons with a web link), More; Remove at the bottom.
+- Picking a playlist opens its own step (find or make one there), instead of a search box inside the menu.
+- Everything else is under More: Move to end of queue, Make context, Open note, Edit details (category and tags), Save for offline, Go to the course, Pin, Move to library.
+- A course's menu: Move to a folder, Mark all done, Save offline, More. Open note, Rename, Start round, Change how it is shown, Hide and Make private are under More.
+- A course folder's menu: Open, More; Delete at the bottom.
