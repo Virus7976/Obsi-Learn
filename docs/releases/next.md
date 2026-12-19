@@ -17,3 +17,9 @@
 - Forgot your PIN? Confirm it is you with the phone's screen lock, then set a new one.
 - New setting: Lock the whole app. It asks for the lock each time you open ObsiLearn.
 - Private follows you to your other phones through sync, and comes back with a backup.
+- Folders for courses work like every Obsi app now. Hold a folder for Open, New folder inside, Rename, Move to a folder, Move up, Move down, Make private and Delete.
+- New folder button next to the sort on the Courses tab. Empty folders stay until you delete them.
+- Folders show the covers of their first courses, what is in them, and how far you are, like "3 courses · 40% done".
+- Moving a course: type a few letters to find a folder, or type a new name to make it. A course's folder now shows as "Design › Type".
+- Podcasts can go in folders too. Hold a show to rename it, move it to a folder, save it offline or make it private. The tab has a New folder button.
+- A private folder hides every course or podcast in it until you open Settings › Private.
