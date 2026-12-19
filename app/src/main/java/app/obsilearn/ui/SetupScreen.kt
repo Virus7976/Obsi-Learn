@@ -28,7 +28,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -163,24 +162,10 @@ private fun Question(title: String, content: @Composable () -> Unit) {
     }
 }
 
+/** One answer: the shared pick-one card, tinted when it is the one picked. */
 @Composable
-private fun Choice(title: String, hint: String, on: Boolean, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Surface(
-        onClick = onClick, shape = RoundedCornerShape(14.dp),
-        color = if (on) scheme.primaryContainer.copy(alpha = 0.35f) else scheme.surfaceContainer,
-        border = if (on) BorderStroke(1.dp, scheme.primary) else null,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            RadioButton(selected = on, onClick = onClick)
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.bodyLarge)
-                Text(hint, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-            }
-        }
-    }
-}
+private fun Choice(title: String, hint: String, on: Boolean, onClick: () -> Unit) =
+    app.obsi.core.ui.ChoiceCard(title, on, onClick, subtitle = hint)
 
 @Composable
 private fun CoursePreview(c: Course) {

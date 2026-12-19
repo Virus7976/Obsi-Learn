@@ -69,6 +69,8 @@ data class LearnSettings(
     val progressNotes: Boolean = true,
     /** How the courses page is sorted: "recent", "title" or "progress". */
     val courseSort: String = "recent",
+    /** The course sort turned round: oldest, Z to A, or least done first. Finished courses stay last. */
+    val courseSortFlipped: Boolean = false,
     /** The folder in the vault for course notes. Blank is ObsiLearn's folder in the Obsi folder: Obsi/ObsiLearn. */
     val notesFolder: String = "",
     /** Set once the notes in the old ObsiLearn folder were moved into the Obsi folder. */

@@ -53,6 +53,8 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VerticalAlignTop
 import app.obsi.core.data.Omni
 import app.obsi.core.ui.BackRow
+import app.obsi.core.ui.SortChip
+import app.obsi.core.ui.SortChoice
 import app.obsi.core.ui.ValueRing
 import app.obsi.core.ui.EmptyState
 import app.obsi.core.ui.Radius
@@ -132,6 +134,7 @@ class CourseListState internal constructor(folderState: MutableState<String>) {
     internal var hidden: List<Course> = emptyList()
     internal var progress: Map<String, CourseProgress> = emptyMap()
     internal var sort: String = CourseLists.RECENT
+    internal var flipped: Boolean = false
     internal var data: CourseData = CourseData()
     internal var scanning: Set<String> = emptySet()
 
@@ -153,6 +156,7 @@ fun rememberCourseListState(app: ObsiLearnApp, courses: List<Course>, byId: Map<
     state.courses = courses
     state.hidden = hidden
     state.sort = learn.courseSort
+    state.flipped = learn.courseSortFlipped
     state.data = data
     state.scanning = scanning
     // The folder you were in lost its last course: go up to one that still has some.
@@ -181,7 +185,9 @@ fun LazyListScope.coursesSection(
     val courses = ui.courses
     val progress = ui.progress
     fun p(c: Course) = progress[c.id] ?: CourseProgress(0, 0, null, 0.0)
-    fun sorted(list: List<Course>) = CourseLists.sort(list, ui.sort, { p(it).lastPlayed }, { p(it).fraction }, { p(it).finished })
+    fun sorted(list: List<Course>) = CourseLists.sort(list, ui.sort, { p(it).lastPlayed }, { p(it).fraction }, { p(it).finished }).let { l ->
+        if (!ui.flipped) l else l.partition { p(it).finished }.let { (done, open) -> open.reversed() + done }
+    }
     val searching = query.isNotBlank()
     val here = if (searching) "" else ui.folder
     val (folders, inHere) = if (searching) emptyList<String>() to courses.filter { c -> c.title.contains(query, true) || c.lessons.any { it.title.contains(query, true) } }
@@ -197,7 +203,10 @@ fun LazyListScope.coursesSection(
                 if (here.isNotEmpty()) "" else when (n) { 0 -> ""; 1 -> "1 course"; else -> "$n courses" },
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
             )
-            if (courses.size > 1) SortButton(ui.sort) { s -> app.learn.update { it.copy(courseSort = s) } }
+            if (courses.size > 1) SortChip(
+                CourseLists.sorts.map { (id, label) -> SortChoice(id, label) }, ui.sort, !ui.flipped,
+                { s, down -> app.learn.update { it.copy(courseSort = s, courseSortFlipped = !down) } },
+            )
             IconButton(onClick = onManage) { Icon(Icons.Rounded.Tune, "Sources, transcripts and vault notes") }
         }
     }
@@ -243,27 +252,6 @@ fun LazyListScope.coursesSection(
 @Composable
 private fun Quiet(text: String) =
     Text(text, Modifier.padding(horizontal = 24.dp, vertical = 16.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-/** The sort, as a small word that opens its three choices right where it is. */
-@Composable
-private fun SortButton(sort: String, onSort: (String) -> Unit) {
-    var menu by remember { mutableStateOf(false) }
-    Box {
-        TextButton(onClick = { menu = true }) {
-            Text(CourseLists.sorts.firstOrNull { it.first == sort }?.second ?: "Recent", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Icon(Icons.Rounded.ExpandMore, "Sort", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        DrawerMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            CourseLists.sorts.forEach { (id, label) ->
-                MenuItem(
-                    text = { Text(label) },
-                    selected = id == sort,
-                    onClick = { menu = false; onSort(id) },
-                )
-            }
-        }
-    }
-}
 
 /** A quiet line that folds a group of courses away: Finished, Hidden. */
 @Composable

@@ -424,15 +424,12 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Vid
 }
 
 /** One question, asked the same way wherever a video can be removed. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RemoveVideoDialog(onKeep: () -> Unit, onRemove: () -> Unit) {
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onKeep,
-        title = { Text("Remove this lesson?") },
-        text = { Text("Its highlights and saved audio are removed from this phone. Your Obsidian note stays.") },
-        confirmButton = { TextButton(onClick = onRemove) { Text("Remove") } },
-        dismissButton = { TextButton(onClick = onKeep) { Text("Keep") } },
-    )
+    SmoothSheet(onDismissRequest = onKeep, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        ConfirmStep("Remove this lesson?", "Its highlights and saved audio are removed from this phone. Your Obsidian note stays.", "Remove", "Keep", onBack = onKeep, yes = onRemove)
+    }
 }
 
 @Composable
@@ -601,52 +598,37 @@ private fun PlaylistHeader(p: Playlist, onBack: () -> Unit) {
             }
             androidx.compose.material3.Switch(checked = p.removeWhenWatched, onCheckedChange = { app.playlists.setRemoveWhenWatched(p.id, it) })
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = {
-                val ids = p.videoIds.filter { app.library.get(it) != null }
-                if (ids.isNotEmpty()) {
-                    app.queue.clear()
-                    app.queue.add(*ids.drop(1).toTypedArray())
-                    val v = app.library.get(ids.first())!!
-                    app.player.load(v.meta.id, v.meta.title, v.meta.author, 0.0, force = true)
-                }
-            }, shapes = ButtonDefaults.shapes()) {
-                Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Play all")
+        PillButton("Play all", {
+            val ids = p.videoIds.filter { app.library.get(it) != null }
+            if (ids.isNotEmpty()) {
+                app.queue.clear()
+                app.queue.add(*ids.drop(1).toTypedArray())
+                val v = app.library.get(ids.first())!!
+                app.player.load(v.meta.id, v.meta.title, v.meta.author, 0.0, force = true)
             }
-            FilledTonalButton(onClick = { app.queue.add(*p.videoIds.toTypedArray()) }, shapes = ButtonDefaults.shapes()) {
-                Icon(Icons.Rounded.QueueMusic, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Add to queue")
-            }
-            FilledTonalButton(onClick = {
-                app.offline.saveAll(p.videoIds, audioOnly = false)
-            }, shapes = ButtonDefaults.shapes()) {
-                Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
-                val busy = p.videoIds.count { it in progress }
-                Text(if (busy > 0) "Saving…" else "Save offline")
-            }
-            TextButton(onClick = { confirm = true }) { Text("Delete playlist") }
+        })
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            RowAction("Add to queue", { app.queue.add(*p.videoIds.toTypedArray()) })
+            val busy = p.videoIds.count { it in progress }
+            RowAction(if (busy > 0) "Saving…" else "Save offline", { app.offline.saveAll(p.videoIds, audioOnly = false) })
+            RowAction("Delete playlist", { confirm = true })
         }
     }
     if (confirm) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { confirm = false },
-            title = { Text("Delete this playlist?") },
-            text = { Text("Lessons with highlights stay. The others are removed.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirm = false
-                    p.videoIds.forEach { id ->
-                        val v = videos.firstOrNull { it.meta.id == id } ?: return@forEach
-                        if (v.playlistId == p.id) {
-                            if (v.highlights.isNotEmpty() || v.clippedAt > 0) app.library.edit(id) { it.copy(playlistId = "") }
-                            else app.removeVideo(id)
-                        }
+        SmoothSheet(onDismissRequest = { confirm = false }, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            ConfirmStep("Delete this playlist?", "Lessons with highlights stay. The others are removed.", "Delete playlist", "Keep", onBack = { confirm = false }) {
+                confirm = false
+                p.videoIds.forEach { id ->
+                    val v = videos.firstOrNull { it.meta.id == id } ?: return@forEach
+                    if (v.playlistId == p.id) {
+                        if (v.highlights.isNotEmpty() || v.clippedAt > 0) app.library.edit(id) { it.copy(playlistId = "") }
+                        else app.removeVideo(id)
                     }
-                    app.playlists.remove(p.id)
-                    onBack()
-                }) { Text("Delete") }
-            },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Keep") } },
-        )
+                }
+                app.playlists.remove(p.id)
+                onBack()
+            }
+        }
     }
 }
 
@@ -661,13 +643,13 @@ fun LazyListScope.queueTab(queue: List<String>, videos: List<SavedVideo>, nowId:
     item("q-label") {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             GroupLabel("Up next", Modifier.weight(1f))
-            if (queue.isNotEmpty()) TextButton(onClick = onClear) { Text("Clear", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (queue.isNotEmpty()) RowAction("Clear", onClear, Modifier.padding(end = 12.dp))
         }
     }
     val rows = queue.mapNotNull { id -> videos.firstOrNull { it.meta.id == id } }
     if (rows.isEmpty()) {
         item("q-empty") {
-            EmptyState(androidx.compose.material.icons.Icons.Rounded.QueueMusic, "Nothing is waiting", "Open the ⋮ menu on a lesson and choose Add to queue. When a lesson ends, the next one starts.")
+            EmptyState(androidx.compose.material.icons.Icons.Rounded.QueueMusic, "Nothing is waiting", "Hold a lesson, then tap Queue. When a lesson ends, the next one starts.")
         }
     }
     items(rows, key = { "q" + it.meta.id }) { v ->
@@ -762,19 +744,10 @@ fun openVideoNote(ctx: android.content.Context, application: app.obsilearn.ObsiL
 
 
 /** Asks for a name, then makes the playlist. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NewPlaylistDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit) {
-    var name by remember { mutableStateOf("") }
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("New playlist") },
-        text = {
-            OutlinedTextField(
-                value = name, onValueChange = { name = it }, singleLine = true, shape = RoundedCornerShape(18.dp),
-                placeholder = { Text("For example: Watch this week") },
-            )
-        },
-        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onCreate(name.trim()) }) { Text("Create") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+    SmoothSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        TextStep("New playlist", placeholder = "For example: Watch this week", saveLabel = "Create", onBack = onDismiss) { name -> onCreate(name.trim()) }
+    }
 }
