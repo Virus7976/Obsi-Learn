@@ -36,3 +36,10 @@
 - Picking the vault folder now checks it is an Obsidian vault. If it is not, it says so and offers Pick again or Use anyway.
 - The vault step of the first-run guide tells people without Obsidian that their highlights stay in the app and can be shared or exported, with a Get Obsidian link.
 - Importing clipper settings no longer freezes the screen while the file is read.
+- Highlights made on two phones are joined when they sync: a highlight from one phone is no longer wiped because the other phone played the lesson later, and a highlight you remove stays removed on every phone.
+- A highlight made while sync is running is kept, instead of being overwritten by sync's copy.
+- PDF and document highlights now save as `> ==words== [40% in ↗](obsilearn://file/…)`, so the Clips plugin can read their place, link and note.
+- The app starts faster with a big library or many courses: they are read in the background. A lesson link opened at a cold start waits for them, instead of saying "not in your courses".
+- WebDAV passwords with letters like é or ü now work, and the WebDAV setup warns "This sends your password without encryption." when the address is http:// and a password is typed.
+- Android's own backup now keeps your library, highlights, settings, courses and review (not offline lessons, caches or sealed keys), so a new phone restores them.
+- "Mark done" now says "Mark as done".
