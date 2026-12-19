@@ -1,5 +1,6 @@
 package app.obsilearn.ui
 
+import app.obsi.core.ui.notPrivate
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -151,7 +152,7 @@ fun rememberCourseListState(app: ObsiLearnApp, courses: List<Course>, byId: Map<
     val learn by app.learn.state.collectAsState()
     val data by app.courses.state.collectAsState()
     val scanning by app.courses.scanning.collectAsState()
-    val hidden = remember(data) { data.courses.filter { it.hidden && !isPodcast(app, it) } }
+    val hidden = remember(data) { data.courses.filter { it.hidden && !isPodcast(app, it) } }.notPrivate("course") { it.id }
     state.progress = remember(courses, hidden, byId) { (courses + hidden).associate { it.id to progressOf(it, byId) } }
     state.courses = courses
     state.hidden = hidden

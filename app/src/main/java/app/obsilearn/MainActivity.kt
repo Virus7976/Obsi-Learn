@@ -1,5 +1,6 @@
 package app.obsilearn
 
+import app.obsi.core.ui.AppLockGate
 import app.obsi.core.widget.WidgetActions
 
 import app.obsi.core.*
@@ -39,7 +40,8 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra(EXTRA_NOW_PLAYING, false) == true) app.openNowPlaying.value = true
         intent?.getStringExtra(SaveAsk.EXTRA_SAVE)?.let { app.askSave.value = it }
         setContent {
-            AppRoot(app, incoming) { incoming = null }
+            // Settings › Private: the whole-app lock, when it is on, and the lock setup for a first "Make private".
+            AppLockGate(app.settings) { AppRoot(app, incoming) { incoming = null } }
         }
     }
 

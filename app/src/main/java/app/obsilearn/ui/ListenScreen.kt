@@ -22,7 +22,8 @@ fun ListenSettingsScreen(onBack: () -> Unit) {
     val ctx = LocalContext.current
     val learn = LocalApp.current
     val engine = remember { ReadAloud.get(ctx) }
-    val videos by learn.library.videos.collectAsState()
+    // A private course's files do not show here.
+    val videos = learn.library.videos.collectAsState().value.shownLessons()
     val items = remember(videos) {
         videos.filter { it.meta.isFile }.sortedByDescending { maxOf(it.playedAt, it.addedAt) }.map { v ->
             OfflineItem(v.meta.id, v.meta.title, v.meta.course.ifBlank { v.meta.author }) { learn.listenDoc(v.meta.id) }

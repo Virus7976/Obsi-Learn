@@ -10,7 +10,8 @@ import app.obsi.core.ui.HighlightReviewScreen
 fun ReviewScreen(onBack: () -> Unit) {
     val app = LocalApp.current
     val nav = LocalNav.current
-    val items by app.library.videos.collectAsState()
+    // Highlights from private courses stay in Settings › Private.
+    val items = app.library.videos.collectAsState().value.shownLessons()
     HighlightReviewScreen(
         onBack = onBack,
         reviews = app.reviews,

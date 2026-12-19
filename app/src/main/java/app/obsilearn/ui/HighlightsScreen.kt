@@ -15,7 +15,8 @@ import app.obsi.core.ui.HighlightsLibrary
 fun HighlightsScreen(onBack: () -> Unit) {
     val app = LocalApp.current
     val nav = LocalNav.current
-    val items by app.library.videos.collectAsState()
+    // Highlights from private courses stay in Settings › Private.
+    val items = app.library.videos.collectAsState().value.shownLessons()
     val sources = remember(items) { items.map { HighlightSource(it.meta.id, it.meta.title, it.meta.author, it.addedAt, it.highlights) } }
     HighlightsLibrary(
         onBack = onBack,

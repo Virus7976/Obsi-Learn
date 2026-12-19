@@ -1,5 +1,6 @@
 package app.obsilearn
 
+import app.obsilearn.ui.withoutPrivateLessons
 import app.obsi.core.widget.ContinueText
 import app.obsi.core.widget.WidgetSource
 import app.obsi.core.widget.widgetDeck
@@ -112,10 +113,10 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
         app.obsi.core.share.SharedSetup.source = { app.obsi.core.share.SharedSetup.of(settings.value) }
         app.obsi.core.share.SharedStyle.source = { app.obsi.core.share.ObsiStyle.of(settings.value) }
         app.obsi.core.share.SharedSettings.source = { settings.value }
-        app.obsi.core.share.SharedReview.due = { reviews.today(library.videos.value, settings.state.value).map { shared(it.item, it.highlight) } }
+        app.obsi.core.share.SharedReview.due = { reviews.today(shownLessons(), settings.state.value).map { shared(it.item, it.highlight) } }
         app.obsi.core.share.SharedReview.act = { key, action -> reviews.act(key, action) }
         app.obsi.core.share.SharedSearch.source = { q ->
-            val videos = library.videos.value
+            val videos = shownLessons()
             val titled = videos.associateBy { it.meta.id }
             val inside = runCatching { textIndex.searchLessons(q, videos, perItem = 2, limit = 20) }.getOrDefault(emptyList()).mapNotNull { f ->
                 val v = titled[f.id] ?: return@mapNotNull null
@@ -253,7 +254,7 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
         // Time spent, for the shared stats: counted while something plays, in the app or in the background.
         appScope.launch {
             val log = app.obsi.core.data.Activity.log(this@ObsiLearnApp)
-            while (true) { kotlinx.coroutines.delay(15_000); player.state.value.let { p -> if (p.playing) log.addTime(15, p.title) } }
+            while (true) { kotlinx.coroutines.delay(15_000); player.state.value.let { p -> if (p.playing) log.addTime(15, if (p.videoId.orEmpty() in app.obsilearn.ui.privateLessonIds(this@ObsiLearnApp)) "" else p.title) } }
         }
         // Long saves and transcripts keep running with the app in the background.
         appScope.launch {
@@ -933,12 +934,12 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
     // ---------- the home-screen widgets (the work is in obsi-core) ----------
 
     /** The lessons Home lists under "Pick up where you left off", the one playing too. */
-    override suspend fun recent(context: android.content.Context, n: Int) = library.videos.value
+    override suspend fun recent(context: android.content.Context, n: Int) = shownLessons()
         .filter { it.playlistId.isEmpty() && !it.done && it.positionSec > 5 && it.resumeSec > 0.0 }
         .sortedByDescending { maxOf(it.playedAt, it.updatedAt) }.take(n)
         .map { ContinueText.timed(it.meta.id, it.meta.title, it.positionSec, it.meta.durationSec.toDouble()) }
 
-    override fun reviewDeck() = reviews.widgetDeck(library.videos.value) { it.meta.title }
+    override fun reviewDeck() = reviews.widgetDeck(shownLessons()) { it.meta.title }
 
     // ---------- the shared player's service and lock screen ----------
 
@@ -956,7 +957,7 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
 
     /** A headset or the media card after Android closed the app: the last lesson that plays, not a file you read. */
     override fun resumeItem(): PlayerHost.Upcoming? =
-        library.videos.value.filter { it.playedAt > 0 && !it.done && !it.meta.isFile && playable(it.meta.id) }.maxByOrNull { it.playedAt }
+        shownLessons().filter { it.playedAt > 0 && !it.done && !it.meta.isFile && playable(it.meta.id) }.maxByOrNull { it.playedAt }
             ?.let { PlayerHost.Upcoming(it.meta.id, it.meta.title, it.meta.author, it.resumeSec) }
 
     /** Settings › Export: highlights, lessons and files, and podcasts. */
@@ -998,6 +999,21 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
 
     /** Every highlight, for the other Obsi apps to show. */
 
+    // ---------- Settings › Private ----------
+
+    /** Lessons and files without those of private courses: for widgets, other Obsi apps, review. */
+    private fun shownLessons() = library.videos.value.withoutPrivateLessons(this)
+
+    override fun privateItems(): List<app.obsi.core.lock.PrivateItem> =
+        courses.state.value.courses.filter { app.obsi.core.lock.PrivateMarks.isPrivate("course", it.id) }.map { c ->
+            val podcast = courses.source(c.sourceId)?.kind == "feed"
+            val n = c.lessons.size
+            app.obsi.core.lock.PrivateItem(
+                "course", c.id, c.title, if (podcast) "Podcasts" else "Courses",
+                "$n ${if (podcast) "episode" else "lesson"}${if (n == 1) "" else "s"}", c.cover,
+            )
+        }
+
     /** This app's answer when another Obsi app searches. */
     private fun hitFor(h: app.obsilearn.data.Hit, kind: String) = app.obsi.core.share.SharedHit(
         app = app.obsi.core.ObsiApp.Learn, kind = kind, title = h.title, subtitle = h.subtitle, snippet = h.snippet.orEmpty(),
@@ -1006,7 +1022,7 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
     )
 
     private fun sharedHighlights(): List<app.obsi.core.share.SharedHighlight> =
-        library.videos.value.flatMap { v -> v.highlights.map { h -> shared(v, h) } }
+        shownLessons().flatMap { v -> v.highlights.map { h -> shared(v, h) } }
 
     private fun shared(v: app.obsilearn.data.SavedVideo, h: app.obsi.core.data.Highlight) = app.obsi.core.share.SharedHighlight(
         app = app.obsi.core.ObsiApp.Learn, itemId = v.meta.id, itemTitle = v.meta.title, text = h.text, note = h.note,

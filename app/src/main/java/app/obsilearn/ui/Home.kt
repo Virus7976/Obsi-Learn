@@ -1,5 +1,6 @@
 package app.obsilearn.ui
 
+import app.obsi.core.ui.notPrivate
 import app.obsilearn.data.SourceRules
 import app.obsi.core.widget.WidgetActions
 
@@ -136,7 +137,8 @@ fun HomeScreen(
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val settings by app.settings.state.collectAsState()
-    val videos by app.library.videos.collectAsState()
+    // Private courses, and their lessons, show only in Settings › Private.
+    val videos = app.library.videos.collectAsState().value.shownLessons()
     // Only which video plays. The position changes five times a second and must not redraw this list.
     val nowId by remember { app.player.state.map { it.videoId }.distinctUntilChanged() }.collectAsState(app.player.state.value.videoId)
 
@@ -149,8 +151,8 @@ fun HomeScreen(
     var addInitial by remember { mutableStateOf<String?>(null) }
     val courseData by app.courses.state.collectAsState()
     // Podcasts have their own tab, so the Courses tab leaves them out.
-    val courseList = remember(courseData) { app.courses.courses.filter { !isPodcast(app, it) } }
-    val shows = remember(courseData) { podcastShows(app) }
+    val courseList = remember(courseData) { app.courses.courses.filter { !isPodcast(app, it) } }.notPrivate("course") { it.id }
+    val shows = remember(courseData) { podcastShows(app) }.notPrivate("course") { it.course.id }
     var openShow by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var addPodcastOpen by remember { mutableStateOf(false) }
     val byId = remember(videos) { videos.associateBy { it.meta.id } }
@@ -205,7 +207,7 @@ fun HomeScreen(
     val courseState by app.courses.state.collectAsState()
     val savedOffline by app.offline.saved.collectAsState()
     val offlineFiles by app.offline.files.collectAsState()
-    val allFiles = remember(courseState) { courseFiles(app.courses.courses) }
+    val allFiles = remember(courseState) { courseFiles(app.courses.courses) }.notPrivate("course") { it.course.id }
     // The courses page: its folders, sort, and the sheet of a course held down.
     val courseUi = rememberCourseListState(app, courseList, byId)
     OnChanged(tab) { query = ""; page = null }

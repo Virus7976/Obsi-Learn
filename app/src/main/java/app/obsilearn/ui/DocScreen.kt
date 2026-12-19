@@ -216,7 +216,7 @@ fun DocScreen(req: DocRequest, onBack: () -> Unit) {
     // Opening a file is reading it now: it goes to the top of Reading now, in the pages too.
     LaunchedEffect(itemId) { app.library.edit(itemId) { it.copy(playedAt = System.currentTimeMillis()) } }
     // Reading a file counts as time spent, for the shared stats.
-    CountTime(item = lesson?.title ?: req.title)
+    CountTime(item = if (itemId in privateLessonIds(app)) "" else lesson?.title ?: req.title)
 
     // Find, the contents, Listen and reading settings: the top row and the text share them.
     val tools = remember(itemId) { DocTools() }

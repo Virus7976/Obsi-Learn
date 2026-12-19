@@ -1,5 +1,7 @@
 package app.obsilearn.ui
 
+import app.obsi.core.lock.PrivateRules
+import app.obsi.core.lock.PrivateMarks
 import app.obsilearn.data.Named
 import app.obsi.core.data.TextIndex.Item as IndexItem
 import app.obsilearn.data.searchLessons
@@ -97,7 +99,8 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit) 
     val app = LocalApp.current
     val nav = LocalNav.current
     val settings by app.settings.state.collectAsState()
-    val videos by app.library.videos.collectAsState()
+    // Private courses and their lessons are never found here: Settings › Private has them.
+    val videos = app.library.videos.collectAsState().value.shownLessons()
     val playlists by app.playlists.all.collectAsState()
     val scheme = MaterialTheme.colorScheme
     var query by remember { mutableStateOf("") }
@@ -109,8 +112,9 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit) 
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val courseData by app.courses.state.collectAsState()
     // Courses, and every file of every course by its name, even one never opened.
-    val named = remember(courseData) {
-        val cs = app.courses.courses
+    val hiddenMarks by PrivateMarks.hidden.collectAsState()
+    val named = remember(courseData, hiddenMarks) {
+        val cs = PrivateRules.shown(app.courses.courses, hiddenMarks, "course") { it.id }
         cs.map { c -> Named(c.id, c.title, if (isPodcast(app, c)) "Podcast" else "${c.lessons.size} lessons") } to
             courseFiles(cs).map { f -> Named(f.lessonId, f.title, f.course.title + if (f.title != f.lessonTitle) " · " + f.lessonTitle else "", f.uri, f.ext) }
     }

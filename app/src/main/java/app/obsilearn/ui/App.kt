@@ -1,5 +1,6 @@
 package app.obsilearn.ui
 
+import app.obsi.core.lock.PrivateUi
 import app.obsi.core.widget.WidgetActions
 
 import app.obsi.core.ui.WhatsNewAfterUpdate
@@ -164,6 +165,13 @@ fun AppRoot(app: ObsiLearnApp, incomingLink: String?, onLinkConsumed: () -> Unit
                 val id = app.addLink(link)
                 kotlinx.coroutines.delay(300)
                 nav.openVideo(id)
+            }
+            // A course tapped in Settings › Private.
+            val privateAsk by PrivateUi.opening.collectAsState()
+            androidx.compose.runtime.LaunchedEffect(privateAsk) {
+                val p = privateAsk ?: return@LaunchedEffect
+                PrivateUi.opening.value = null
+                nav.openCourse(p.id)
             }
             // A video another Obsi app asked to open.
             val openItem by app.openItem.collectAsState()

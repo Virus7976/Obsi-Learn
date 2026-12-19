@@ -1,5 +1,6 @@
 package app.obsilearn.ui
 
+import app.obsi.core.ui.PrivateListRow
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -177,6 +178,7 @@ fun CourseSheet(courseId: String, onDismiss: () -> Unit, onNotice: (String, (() 
                             onDismiss()
                             onHidden()
                         }
+                        PrivateListRow("course", c.id) { onDismiss(); onHidden() }
                     }
                 }
                 "rename" -> TextStep("Rename", initial = c.title, saveLabel = "Rename", onBack = { step = null }) { name ->
