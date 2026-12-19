@@ -34,7 +34,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
-            <!-- Lesson links in your notes: obsilearn://lesson/<id>?t=<second> -->
+            <!-- Lesson links in your notes: obsilearn://lesson/<id>?t=<second>, file/<id>?t=, or open?id=<id>&t=<second> -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />

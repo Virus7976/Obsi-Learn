@@ -113,10 +113,11 @@ class MainActivity : ComponentActivity() {
             else -> null
         } ?: return null
         val uri = android.net.Uri.parse(text.trim())
-        if (uri.scheme == "obsilearn") {
-            val id = uri.pathSegments.lastOrNull() ?: uri.host ?: return null
-            val at = uri.getQueryParameter("t")?.toDoubleOrNull() ?: -1.0
-            (application as ObsiLearnApp).openItem.value = id to at
+        if (uri.scheme.equals(Links.LEARN, ignoreCase = true)) {
+            // obsilearn://lesson/<id>?t=, obsilearn://file/<id>?t= (what notes hold) or obsilearn://open?id=<id>&t=.
+            // A link it cannot read is dropped, never added as a lesson.
+            val open = Links.parseOpen(text)?.takeIf { it.scheme == Links.LEARN } ?: return null
+            (application as ObsiLearnApp).openItem.value = open.id to open.at
             return null
         }
         if (uri.scheme == "content") return text.trim()

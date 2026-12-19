@@ -179,6 +179,8 @@ fun AppRoot(app: ObsiLearnApp, incomingLink: String?, onLinkConsumed: () -> Unit
                 val (id, at) = openItem ?: return@LaunchedEffect
                 app.openItem.value = null
                 if (at >= 0) app.pendingSeek.value = id to at
+                // A note link to the video already playing: the reader is already up, so jump there now.
+                if (at >= 0 && app.player.state.value.videoId == id) app.player.seekTo(at)
                 nav.openVideo(id)
             }
             // The Continue widget's Add or Search: Home opens the sheet, so go back to Home first.
