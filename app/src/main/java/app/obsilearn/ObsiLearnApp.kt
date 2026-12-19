@@ -354,10 +354,8 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
         }
         appScope.launch(kotlinx.coroutines.Dispatchers.Main) { queue.ids.collect { player.queueChanged() } }
         // No screen of the app on show: only the sound plays, so the phone does not fetch and draw a hidden picture.
-        androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
-            override fun onStart(owner: androidx.lifecycle.LifecycleOwner) = player.setSeen(true)
-            override fun onStop(owner: androidx.lifecycle.LifecycleOwner) { player.setSeen(false); player.savePosition() }
-        })
+        // The lock screen player does not count as the app on show.
+        app.obsi.core.player.SeenScreens.watch(this) { seen -> player.setSeen(seen); if (!seen) player.savePosition() }
         // Opening the app reads again, quietly, each source last read over six hours ago that the phone can reach now.
         androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
             override fun onStart(owner: androidx.lifecycle.LifecycleOwner) { refreshStale() }
