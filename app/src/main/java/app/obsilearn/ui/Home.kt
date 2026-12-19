@@ -199,7 +199,9 @@ fun HomeScreen(
     LaunchedEffect(showPodcasts) { if (showPodcasts) app.refreshFeeds() }
     val scanningSources by app.courses.scanning.collectAsState()
     var fileKind by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("all") }
-    var fileSort by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("course") }
+    // Kept like the courses' sort, so the Files tab opens sorted the way you left it.
+    val learnNow by app.learn.state.collectAsState()
+    val fileSort = learnNow.filesSort
     val courseState by app.courses.state.collectAsState()
     val savedOffline by app.offline.saved.collectAsState()
     val offlineFiles by app.offline.files.collectAsState()
@@ -347,7 +349,7 @@ fun HomeScreen(
             if (showFiles) filesTab(
                 files = if (query.isBlank()) allFiles else allFiles.filter { matchesQuery(query, it.title, it.lessonTitle, it.course.title) },
                 items = videos.associateBy { it.meta.id }, fileId = app::fileId, offline = { f -> app.offline.fileSaved(f.lessonId, f.uri, offlineFiles) },
-                kind = fileKind, onKind = { fileKind = it }, sort = fileSort, onSort = { fileSort = it },
+                kind = fileKind, onKind = { fileKind = it }, sort = fileSort, onSort = { v -> app.learn.update { it.copy(filesSort = v) } },
                 onOpen = { f -> openFile(ctx, app, f.lessonId, f.uri, f.title, f.ext) },
                 // Hold a file for the same sheet as a lesson: done, tags, playlists, context, its note.
                 onMore = { f -> app.fileItem(f.lessonId, f.uri, f.title, f.ext)?.let { actionsInPlaylist = false; actionsFor = it } },
@@ -369,6 +371,7 @@ fun HomeScreen(
                 onSave = { ids -> app.offline.saveAll(ids, audioOnly = false) },
                 onCheck = { app.refreshFeeds(force = true) },
                 checking = scanningSources,
+                learn = learnNow,
             )
 
             if (showQueue) queueTab(

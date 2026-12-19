@@ -87,8 +87,8 @@ data class LearnSettings(
     val podcastSort: Map<String, String> = emptyMap(),
     /** Shows whose played episodes are hidden, by show (course) id. */
     val podcastHidePlayed: Set<String> = emptySet(),
-    /** How the Files tab is sorted: "recent", "title" or "type". */
-    val filesSort: String = "recent",
+    /** How the Files tab is sorted: the Files tab's own sort keys ("course" first). */
+    val filesSort: String = "course",
 )
 
 class LearnSettingsStore(context: Context) : JsonFileStore<LearnSettings>(File(context.filesDir, "learn.json")) {

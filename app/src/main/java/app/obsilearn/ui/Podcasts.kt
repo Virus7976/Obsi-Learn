@@ -49,6 +49,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -107,10 +108,18 @@ private fun fresh(id: String, byId: Map<String, SavedVideo>) = byId[id].let { it
 private fun isNew(e: Lesson, show: Show, byId: Map<String, SavedVideo>) =
     app.obsilearn.data.SourceRules.isNewEpisode(e.published, show.source.addedAt, fresh(e.id, byId))
 
-/** How a show's episodes are listed. Kept while the app runs. */
+/** How a show's episodes are listed: kept for each show, in ObsiLearn's settings. */
 object PodcastView {
-    var oldestFirst by mutableStateOf(false)
-    var hidePlayed by mutableStateOf(false)
+    fun oldestFirst(l: app.obsilearn.data.LearnSettings, showId: String) = l.podcastSort[showId] == "old"
+    fun hidePlayed(l: app.obsilearn.data.LearnSettings, showId: String) = showId in l.podcastHidePlayed
+
+    fun flipOrder(app: ObsiLearnApp, showId: String) = app.learn.update {
+        it.copy(podcastSort = if (oldestFirst(it, showId)) it.podcastSort - showId else it.podcastSort + (showId to "old"))
+    }
+
+    fun flipPlayed(app: ObsiLearnApp, showId: String) = app.learn.update {
+        it.copy(podcastHidePlayed = if (showId in it.podcastHidePlayed) it.podcastHidePlayed - showId else it.podcastHidePlayed + showId)
+    }
 }
 
 /**
@@ -135,21 +144,16 @@ fun LazyListScope.podcastsTab(
     onCheck: () -> Unit = {},
     /** Source ids being read right now. */
     checking: Set<String> = emptySet(),
+    /** ObsiLearn's settings now: how each show is sorted and filtered. */
+    learn: app.obsilearn.data.LearnSettings = app.obsilearn.data.LearnSettings(),
 ) {
     if (shows.isEmpty()) {
         item("pod-empty") {
-            Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-                Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Icon(Icons.Rounded.Podcasts, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.primary)
-                    Text("No podcasts yet", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "Add a show by its name or its feed address. You can read along and highlight what was said. " +
-                            "When a show has its own transcript, it is used. When not, you can make one.",
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Button(onClick = onAdd) { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Add a podcast") }
-                }
-            }
+            app.obsi.core.ui.EmptyState(
+                Icons.Rounded.Podcasts, "No podcasts yet",
+                "Add a show by its name or feed address, then read along and highlight what was said.",
+                action = "Add a podcast", onAction = onAdd,
+            )
         }
         return
     }
@@ -164,11 +168,11 @@ fun LazyListScope.podcastsTab(
         item("pod-show-actions") {
             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val next = show.episodes.firstOrNull { fresh(it.id, byId) }
-                if (next != null) Button(onClick = { onPlay(next.id) }) { Text("Play newest") }
+                if (next != null) app.obsi.core.ui.PillButton("Play newest", { onPlay(next.id) })
             }
         }
-        val list = (if (PodcastView.oldestFirst) show.episodes.reversed() else show.episodes)
-            .let { l -> if (PodcastView.hidePlayed) l.filter { byId[it.id]?.done != true } else l }
+        val list = (if (PodcastView.oldestFirst(learn, show.course.id)) show.episodes.reversed() else show.episodes)
+            .let { l -> if (PodcastView.hidePlayed(learn, show.course.id)) l.filter { byId[it.id]?.done != true } else l }
         if (list.isEmpty()) item("pe-none") {
             Text("Every episode is played.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -234,8 +238,11 @@ private fun ShowHeader(
         Box(Modifier.padding(end = 8.dp)) {
             IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
             app.obsi.core.ui.DrawerMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                Item(if (PodcastView.oldestFirst) "Newest first" else "Oldest first", Icons.Rounded.SwapVert) { menu = false; PodcastView.oldestFirst = !PodcastView.oldestFirst }
-                Item(if (PodcastView.hidePlayed) "Show played" else "Hide played", Icons.Rounded.FilterList) { menu = false; PodcastView.hidePlayed = !PodcastView.hidePlayed }
+                val app = LocalApp.current
+                val l by app.learn.state.collectAsState()
+                val sid = show.course.id
+                Item(if (PodcastView.oldestFirst(l, sid)) "Newest first" else "Oldest first", Icons.Rounded.SwapVert) { menu = false; PodcastView.flipOrder(app, sid) }
+                Item(if (PodcastView.hidePlayed(l, sid)) "Show played" else "Hide played", Icons.Rounded.FilterList) { menu = false; PodcastView.flipPlayed(app, sid) }
                 if (unplayed.isNotEmpty()) Item("Mark all played", Icons.Rounded.DoneAll) { menu = false; onMarkPlayed(unplayed) }
                 if (unplayed.isNotEmpty()) Item("Save unplayed for offline", Icons.Rounded.Download) { menu = false; onSave(unplayed) }
                 Item("Look for new episodes", Icons.Rounded.Refresh) { menu = false; onCheck() }
