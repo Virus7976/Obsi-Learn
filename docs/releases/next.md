@@ -50,3 +50,17 @@
 - Unreadable files are never saved over. Transcripts are written whole or not at all. Backups say what was left out, and can be copied to a folder you pick each week.
 - Settings › Keep the screen on now says "lesson", not "video".
 - The app no longer checks for updates when started in the background.
+- Every highlight in a lesson's note now ends with its own id (^hl-…), so links to it always work and the app always finds it again.
+- Editing a highlight's note, tags or colour, or widening it, now changes that highlight in the note in place instead of adding a second copy.
+- A note you change in the app replaces the note under its quote; a paragraph you wrote yourself stays.
+- Deleting a highlight in the app takes it out of the note. If you wrote your own words in it, it is struck through and marked "(removed in app)" instead, so nothing of yours is lost.
+- A new highlight goes into the note at its place in time, not at the bottom.
+- A highlight whose words also appear somewhere else in the note is no longer skipped.
+- Notes made before this update keep working: the first save gives their quotes ids where it finds them for sure, and never doubles a quote.
+- Notes with Windows line ends keep them.
+- Every lesson note now has obsi_id, type, app, highlights and updated properties, so it can be found after you rename or move it, and sorted in Bases.
+- Tags with spaces or odd marks are written the way Obsidian reads them ("my tag" becomes #my-tag).
+- A note line that starts with # or > stays your words and no longer turns into a heading or a quote.
+- Settings > Layout of each highlight now warns when {text}, {time} or {link} is missing and offers Reset layout.
+- Search across the Obsi apps ignores case and accents, matches the start of words, and #tag matches that tag exactly.
+- The "added to your note" message counts only new highlights, not old quotes that were only given their id.
