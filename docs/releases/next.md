@@ -29,3 +29,8 @@
 - Under each quote: "— Name". Tap it to open the Wikiquote page. A guess reads "Maybe: …" and is never written into your notes.
 - Each source gets its own note in Obsi/Sources, shared by all three apps, with a link back to each highlight.
 - Search finds a highlight by who said it.
+- Adding to the queue now shows a bar: "Added to the queue", with "Play next instead" and Undo.
+- Hold Queue in a lesson's menu to choose: Play next, Add after your picks, or Add to end.
+- New Settings › Queue: "When you add to the queue": Add to end (the default) or Play next.
+- A queued lesson's menu has Play next, Move to end and Remove from queue.
+- Play all on a playlist no longer shows an "Added" bar for the rest of the list.
