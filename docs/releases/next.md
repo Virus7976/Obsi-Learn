@@ -6,3 +6,21 @@
 - An update that needs your OK while the app is in the background shows a Tap to install notice.
 - Skip on an update means not now: it stays away for a day.
 - The app checks for updates whenever it comes to the front.
+- Course notes keep everything you wrote under them, even when the END line was deleted, and progress from another phone is merged in first instead of being written over.
+- A fresh install saves notes under Obsi/ObsiLearn and no longer names someone else's vault.
+- When a course folder or your vault folder can no longer be read, it says so and you can pick the folder again.
+- Sources page rebuilt: hold a source for its menu, Try again and Pick again right on the row, removing asks first.
+- Google Drive: the offline Drive folder comes first; if Google sign-in is off in this build it says so plainly instead of "code 10".
+- Saving lessons and making transcripts no longer crash the app in the background, and the notice goes away when the work ends.
+- Sharing text with no link, or a YouTube or web page, now tells you what happened instead of doing nothing.
+- The update pop-up is the shared sheet, shows its notes as text, and comes after What's new.
+- Backups: putting one back never saves over it half-way; the file picker opens at Obsi Backups; it tells you which keys to type again.
+- Permissions are asked only for the features you use, at most once a week, and never while another sheet is open.
+- New: Wi-Fi only (on by default). Saving lessons and getting the speech model wait for Wi-Fi; lessons on the phone itself always save.
+- Courses and transcripts settings rebuilt; "Remove all offline copies" now asks first and says how much space it frees.
+- Each podcast remembers its own order (newest or oldest first) and whether played episodes are hidden.
+- The Files tab remembers its sort.
+- Course sort is a chip; tap the sort in use again to turn it round.
+- Playlist delete, lesson remove and new playlist are sheets like the rest of the app.
+- Empty queue says "Hold a lesson, then tap Queue."
+- The Now playing widget stops redrawing while the screen is off.
