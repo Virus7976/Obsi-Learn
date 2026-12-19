@@ -257,7 +257,7 @@ private fun SortButton(sort: String, onSort: (String) -> Unit) {
             CourseLists.sorts.forEach { (id, label) ->
                 MenuItem(
                     text = { Text(label) },
-                    trailingIcon = { if (id == sort) Icon(Icons.Rounded.CheckCircle, "On", tint = MaterialTheme.colorScheme.primary) },
+                    selected = id == sort,
                     onClick = { menu = false; onSort(id) },
                 )
             }

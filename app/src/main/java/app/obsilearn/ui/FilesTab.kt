@@ -147,7 +147,7 @@ private fun SortMenu(sort: String, onSort: (String) -> Unit) {
             listOf("course" to "By course", "recent" to "Read last first", "name" to "By name").forEach { (id, label) ->
                 app.obsi.core.ui.MenuItem(
                     text = { Text(label) }, onClick = { open = false; onSort(id) },
-                    trailingIcon = if (sort == id) ({ Icon(Icons.Rounded.Check, null) }) else null,
+                    selected = sort == id,
                 )
             }
         }
