@@ -424,7 +424,7 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
     val selecting = picked.isNotEmpty()
     val pickedSet = remember(picked) { picked.toHashSet() }
     val snackbar = remember { SnackbarHostState() }
-    // "Added to the queue" from a lesson's menu, with the other place and Undo.
+    // A small "Added to queue" or "Playing next" from a lesson's menu, with Undo.
     QueueAddedHost(app.queue, snackbar)
     fun say(t: String) = android.widget.Toast.makeText(ctx, t, android.widget.Toast.LENGTH_SHORT).show()
     fun notice(text: String, undo: (() -> Unit)?) {

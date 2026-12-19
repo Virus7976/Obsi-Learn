@@ -263,7 +263,7 @@ fun HomeScreen(
     var refreshing by remember { mutableStateOf(false) }
     val pullState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
     val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
-    // "Added to the queue" with the other place (Play next or the end) and Undo, from anywhere on this screen.
+    // A small "Added to queue" or "Playing next" with Undo, from anywhere on this screen.
     QueueAddedHost(app.queue, snackbar)
     // Every way of marking a video lands here, so each one can be undone the same way.
     fun toggleDone(id: String) {
