@@ -85,7 +85,8 @@ class VaultTest {
         val old = "---\ntitle: \"Eugenics debate\"\ntags:\n  - history\n---\n\nMy own words.\n\n> ==genetics and poverty==\n"
         val m = Updater.merge(old, note, video, settings)
         assertTrue(m.text.contains("My own words."))
-        assertEquals(1, m.addedHighlights)
+        // One new highlight; the old quote only gets its id (a fix, not a new highlight), and is never doubled.
+        assertEquals(1, m.newHighlights)
         assertTrue(m.text.contains("a brand new thought"))
         assertEquals(1, Regex("genetics and poverty").findAll(m.text).count())
         // a second pass changes nothing

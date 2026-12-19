@@ -93,7 +93,8 @@ class HighlightTagTest {
     @Test fun tagsGoAfterTheNoteAsObsidianTags() {
         val h = Highlight("1", 83.0, 90.0, "words here", "see [[Memory palace]]", 0, tags = listOf("poem", "memorize"))
         val out = app.obsilearn.obsidian.NoteBuilder.highlightEntry(video, h, app.obsi.core.data.AppSettings())
-        assertTrue(out, out.endsWith("see [[Memory palace]] #poem #memorize"))
+        // The tags end the note line; the block id comes after, on its own line.
+        assertTrue(out, out.endsWith("see [[Memory palace]] #poem #memorize\n\n^hl-1"))
     }
 
     @Test fun noTagsAddsNothing() {
@@ -105,7 +106,8 @@ class HighlightTagTest {
     @Test fun aTimedNoteKeepsItsTags() {
         val h = Highlight("1", 5.0, 5.0, "", "the drop", 0, tags = listOf("song"))
         val out = app.obsilearn.obsidian.NoteBuilder.highlightEntry(video, h, app.obsi.core.data.AppSettings())
-        assertTrue(out, out.endsWith("the drop #song"))
+        // The tags end the note; the block id ends the line.
+        assertTrue(out, out.endsWith("the drop #song ^hl-1"))
     }
 
     @Test fun searchFindsAHighlightByItsTag() {

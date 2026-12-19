@@ -22,13 +22,13 @@ class SongNoteTest {
 
     @Test fun aNoteWithoutWordsIsATimedBullet() {
         val h = Highlight("1", 83.0, 83.0, "", "the bass drops here", 0)
-        assertEquals("- [1:23](obsilearn://lesson/abc12345678?t=83) the bass drops here", NoteBuilder.highlightEntry(video, h, AppSettings()))
+        assertEquals("- [1:23](obsilearn://lesson/abc12345678?t=83) the bass drops here ^hl-1", NoteBuilder.highlightEntry(video, h, AppSettings()))
     }
 
     @Test fun aMarkWithNoTextIsJustTheTime() {
         val h = Highlight("2", 5.0, 5.0, "", "", 0)
         val out = NoteBuilder.highlightEntry(video, h, AppSettings())
-        assertEquals("- [0:05](obsilearn://lesson/abc12345678?t=5)", out)
+        assertEquals("- [0:05](obsilearn://lesson/abc12345678?t=5) ^hl-2", out)
         assertFalse(out.contains("=="))
     }
 }
