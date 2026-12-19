@@ -218,6 +218,16 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
             override fun knownTags() = library.videos.value.flatMap { x -> x.tags + x.highlights.flatMap { it.tags } }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
         }
         app.obsi.core.ai.HighlightContext.start(this, library.videos)
+        // Find the source: who first said a quote in a lesson, from Wikiquote. See SourceFinder.
+        app.obsi.core.source.SourceFinder.host = object : app.obsi.core.source.SourceFinder.Host {
+            override fun items() = library.videos.value.filter { it.highlights.isNotEmpty() }.map { v ->
+                app.obsi.core.source.SourceFinder.Item(v.meta.id, v.meta.title, v.meta.author, "lesson", v.highlights, description = v.meta.description, notePath = v.notePath)
+            }
+            override fun save(itemId: String, highlightId: String, source: app.obsi.core.data.QuoteSource?) {
+                library.edit(itemId) { x -> x.copy(highlights = x.highlights.map { if (it.id == highlightId) it.copy(source = source) else it }) }
+            }
+        }
+        app.obsi.core.source.SourceFinder.start(this, library.videos)
         // Highlights, places and review, the same on every device, through files in the vault.
         app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection("library", app.obsilearn.data.SavedVideo.serializer(), { it.meta.id }, { library.videos.value }, { library.replaceAll(it) }, library.videos))
         app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection("review", app.obsi.core.data.ReviewCard.serializer(), { it.id }, { reviews.cards.value.values.toList() }, { reviews.replaceAll(it) }, reviews.cards))

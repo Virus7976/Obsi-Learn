@@ -110,7 +110,9 @@ object LibrarySearch {
             val text = h.text
             val note = h.note
             if (text.isBlank() && note.isBlank()) continue
-            if (!tokens.all { t -> text.contains(t, true) || note.contains(t, true) || h.tags.any { g -> g.contains(t.removePrefix("#"), true) } }) continue
+            // Who first said it counts too: "simpsons" finds a Simpsons line heard in a mix.
+            val said = h.source?.name.orEmpty()
+            if (!tokens.all { t -> text.contains(t, true) || note.contains(t, true) || said.contains(t, true) || h.tags.any { g -> g.contains(t.removePrefix("#"), true) } }) continue
             var s = 40.0
             if (text.lowercase().contains(phrase) || note.lowercase().contains(phrase)) s += 120.0
             if (note.isNotBlank() && tokens.any { note.contains(it, true) }) s += 12.0
