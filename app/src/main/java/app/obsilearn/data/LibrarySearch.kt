@@ -7,6 +7,7 @@ import app.obsi.core.ui.*
 import app.obsi.core.update.*
 import app.obsi.core.link.*
 import app.obsi.core.share.*
+import app.obsi.core.search.Words
 
 enum class HitKind { Video, Highlight, Text, Playlist, Course, File }
 
@@ -39,6 +40,7 @@ data class Named(val id: String, val title: String, val subtitle: String = "", v
  * Search over everything you saved, in the spirit of Obsidian's Omnisearch.
  * Type a few letters of a title, a channel, a tag, or a phrase you highlighted or wrote.
  * Skipped letters are forgiven in names. Several words must all match. `#word` looks only at tags and categories.
+ * Case, accents and apostrophes do not count: "cafe" finds "Café", "dont" finds "don’t".
  */
 object LibrarySearch {
     private const val MAX_HIGHLIGHTS = 40
@@ -55,7 +57,7 @@ object LibrarySearch {
         if (q.isEmpty()) return emptyList()
         val tagsOnly = q.startsWith("#")
         if (tagsOnly) q = q.drop(1).trim()
-        val tokens = q.split(' ', '\t', '\n').filter { it.isNotEmpty() }
+        val tokens = Words.queryWords(q)
         if (tokens.isEmpty() && !tagsOnly) return emptyList()
         val out = ArrayList<Hit>()
 
@@ -65,12 +67,12 @@ object LibrarySearch {
             var ok = true
             var at: List<Int> = emptyList()
             for (tk in tokens) {
-                val inTitle = Omni.fuzzy(v.meta.title, tk)
-                val inAuthor = Omni.fuzzy(v.meta.author, tk)
-                val inTag = v.tags.any { it.contains(tk, true) } || v.category.contains(tk, true)
+                val inTitle = Words.fuzzyName(v.meta.title, tk)
+                val inAuthor = Words.fuzzyName(v.meta.author, tk)
+                val inTag = v.tags.any { Words.has(it, tk) } || Words.has(v.category, tk)
                 // Letters spread over a title ("photo" in "Paul Conti: How to") count for less than the
                 // word itself in the course name, so the lessons of "Photography" come first.
-                val titleScore = inTitle?.let { if (v.meta.title.contains(tk, ignoreCase = true)) it.score * 3 else it.score * 1.2 } ?: -1.0
+                val titleScore = inTitle?.let { if (Words.has(v.meta.title, tk)) it.score * 3 else it.score * 1.2 } ?: -1.0
                 val authorScore = inAuthor?.let { it.score * 1.5 } ?: -1.0
                 val best = when {
                     tagsOnly -> if (inTag) 120.0 else -1.0
@@ -94,7 +96,7 @@ object LibrarySearch {
         if (tagsOnly) {
             // Highlights with that tag too.
             for (v in videos) for (h in v.highlights) {
-                if (h.tags.isEmpty() || !tokens.all { t -> h.tags.any { g -> g.contains(t, true) } }) continue
+                if (h.tags.isEmpty() || !tokens.all { t -> h.tags.any { g -> Words.has(g, t) } }) continue
                 out += Hit(
                     HitKind.Highlight, v.meta.title, place(v, h.startSec) + " · " + h.tags.joinToString(" ") { "#$it" },
                     snippet = h.text.ifBlank { h.note }.take(140), score = 80.0, videoId = v.meta.id, sec = h.startSec, color = h.color,
@@ -104,26 +106,33 @@ object LibrarySearch {
         }
 
         // ---- highlights and notes
-        val phrase = q.lowercase()
+        val phrase = tokens.joinToString(" ")
         val marks = ArrayList<Hit>()
         for (v in videos) for (h in v.highlights) {
-            val text = h.text
-            val note = h.note
-            if (text.isBlank() && note.isBlank()) continue
+            if (h.text.isBlank() && h.note.isBlank()) continue
+            val text = Words.fold(h.text)
+            val note = Words.fold(h.note)
             // Who first said it counts too: "simpsons" finds a Simpsons line heard in a mix.
-            val said = h.source?.name.orEmpty()
-            if (!tokens.all { t -> text.contains(t, true) || note.contains(t, true) || said.contains(t, true) || h.tags.any { g -> g.contains(t.removePrefix("#"), true) } }) continue
+            val said = Words.fold(h.source?.name.orEmpty())
+            // What AI wrote about it, when it has.
+            val headline = Words.fold(h.headline)
+            val about = Words.fold(h.about)
+            if (!tokens.all { t -> text.has(t) || note.has(t) || said.has(t) || headline.has(t) || about.has(t) || h.tags.any { g -> Words.has(g, t) } }) continue
             var s = 40.0
-            if (text.lowercase().contains(phrase) || note.lowercase().contains(phrase)) s += 120.0
-            if (note.isNotBlank() && tokens.any { note.contains(it, true) }) s += 12.0
-            s += tokens.sumOf { tk -> minOf(count(text, tk) + count(note, tk), 4) * 3.0 }
-            val from = if (text.isNotBlank() && tokens.any { text.contains(it, true) }) text else note
-            // A match that is only in the tags has no place to mark in the words.
-            val snip = tokens.firstOrNull { from.contains(it, true) }?.let { snippetAround(from, it) }
+            if (text.has(phrase) || note.has(phrase)) s += 120.0
+            else if (headline.has(phrase)) s += 60.0
+            if (tokens.any { note.has(it) }) s += 12.0
+            // A word that starts a word beats one inside another: "art" finds "art" before "start".
+            s += tokens.count { text.startsWord(it) || note.startsWord(it) } * 6.0
+            s += tokens.sumOf { tk -> minOf(text.count(tk) + note.count(tk), 4) * 3.0 }
+            // Where to show the match: the words, else the note, else what AI wrote. A match only in the tags has no place to mark.
+            val from = listOf(text, note, headline, about).firstOrNull { f -> f.original.isNotBlank() && tokens.any { f.has(it) } }
+                ?: if (h.text.isNotBlank()) text else note
+            val snip = tokens.firstNotNullOfOrNull { from.find(it) }?.let { snippetAround(from.original, it) }
             marks += Hit(
                 HitKind.Highlight, v.meta.title,
-                place(v, h.startSec) + if (note.isNotBlank() && from === text) " · " + note.take(80) else "",
-                snippet = snip?.first ?: from.take(140), snippetMatch = snip?.second, score = s,
+                place(v, h.startSec) + if (h.note.isNotBlank() && from === text) " · " + h.note.take(80) else "",
+                snippet = snip?.first ?: from.original.take(140), snippetMatch = snip?.second, score = s,
                 videoId = v.meta.id, sec = h.startSec, color = h.color,
             )
         }
@@ -134,7 +143,7 @@ object LibrarySearch {
             var total = 0.0
             var ok = true
             for (tk in tokens) {
-                val f = Omni.fuzzy(p.title, tk)
+                val f = Words.fuzzyName(p.title, tk)
                 if (f == null) { ok = false; break }
                 total += f.score * 2.5
             }
@@ -153,12 +162,12 @@ object LibrarySearch {
     fun named(raw: String, things: List<Named>, kind: HitKind, limit: Int = 20): List<Hit> {
         val q = raw.trim()
         if (q.isEmpty() || q.startsWith("#")) return emptyList()
-        val tokens = q.split(' ', '\t', '\n').filter { it.isNotEmpty() }
+        val tokens = Words.queryWords(q)
         return things.mapNotNull { n ->
             var total = 0.0
             var at: List<Int> = emptyList()
             for (tk in tokens) {
-                val f = Omni.fuzzy(n.title, tk) ?: return@mapNotNull null
+                val f = Words.fuzzyName(n.title, tk) ?: return@mapNotNull null
                 if (tokens.size == 1) at = f.at
                 total += f.score * (if (kind == HitKind.Course) 3.2 else 2.0)
             }
@@ -166,22 +175,14 @@ object LibrarySearch {
         }.sortedByDescending { it.score }.take(limit)
     }
 
-    private fun count(text: String, token: String): Int {
-        var n = 0
-        var i = text.indexOf(token, 0, ignoreCase = true)
-        while (i >= 0) { n++; i = text.indexOf(token, i + token.length, ignoreCase = true) }
-        return n
-    }
-
-    /** A short piece of [text] around the first [token], with the match marked by its range. */
-    private fun snippetAround(text: String, token: String): Pair<String, IntRange>? {
-        val i = text.indexOf(token, ignoreCase = true)
-        if (i < 0) return null
+    /** A short piece of [text] around [at], with the match marked by its range. */
+    private fun snippetAround(text: String, at: IntRange): Pair<String, IntRange> {
+        val i = at.first
         val from = (i - 50).coerceAtLeast(0)
-        val to = (i + token.length + 100).coerceAtMost(text.length)
+        val to = (at.last + 1 + 100).coerceAtMost(text.length)
         val lead = if (from > 0) "…" else ""
         val s = lead + text.substring(from, to) + if (to < text.length) "…" else ""
         val start = lead.length + (i - from)
-        return s to (start until start + token.length)
+        return s to (start until start + (at.last + 1 - i))
     }
 }
