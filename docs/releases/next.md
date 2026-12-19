@@ -15,3 +15,11 @@
 - Read aloud uses much less battery with the screen off. The spoken word is only followed while the page is on screen.
 - The lock screen picture for read aloud is made once and kept, and a phone voice or saved audio no longer keeps Wi-Fi awake.
 - Lesson links in notes are read by the shared link reader: a bad link is ignored, and a time past the end is capped. Tapping one while that lesson plays jumps there.
+- The lock screen player no longer lights the screen up again and again. It opens only when you wake a locked phone while a lesson plays, and goes away when you unlock or when nothing plays.
+- The lock screen player costs almost nothing while it shows: the page, the buttons and the picture are drawn once, and only the spoken word and the time move.
+- "Keep the screen on" on the lock screen now lasts two minutes after your last touch, then the phone sleeps as usual.
+- With the screen off, the player no longer wakes the phone five times a second. Your place is still saved, the next lesson still starts by itself, and loops still turn on time.
+- Listening uses the radio in short bursts: up to ten minutes is fetched at once, then Wi-Fi and mobile data rest.
+- A downloaded lesson plays without keeping the Wi-Fi awake.
+- On phones that support it, sound with no picture is played by the audio chip while the processor sleeps.
+- Paused for ten minutes with the app closed, the player lets go and the notification goes away. Play from the app, a widget, headphones or the media card carries on at the same second.
