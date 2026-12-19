@@ -59,6 +59,8 @@ import app.obsi.core.folder.FolderView
 import app.obsi.core.lock.PrivateLock
 import app.obsi.core.lock.PrivateMarks
 import app.obsi.core.ui.FolderHeader
+import app.obsi.core.ui.ObsiSnackbar
+import app.obsi.core.ui.QueueAddedHost
 import app.obsi.core.ui.FolderOptionsSheet
 import app.obsi.core.ui.FolderRow
 import app.obsi.core.ui.NewFolderSheet
@@ -422,6 +424,8 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
     val selecting = picked.isNotEmpty()
     val pickedSet = remember(picked) { picked.toHashSet() }
     val snackbar = remember { SnackbarHostState() }
+    // "Added to the queue" from a lesson's menu, with the other place and Undo.
+    QueueAddedHost(app.queue, snackbar)
     fun say(t: String) = android.widget.Toast.makeText(ctx, t, android.widget.Toast.LENGTH_SHORT).show()
     fun notice(text: String, undo: (() -> Unit)?) {
         scope.launch {
@@ -566,7 +570,7 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
             }
         }
     }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 8.dp))
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 8.dp)) { ObsiSnackbar(it) }
     }
     if (sheet) CourseSheet(course.id, onDismiss = { sheet = false }, onNotice = { t, u -> notice(t, u) }, onHidden = onBack)
     lessonSheet?.let { id -> VideoActionsSheet(id, onDismiss = { lessonSheet = null }) }

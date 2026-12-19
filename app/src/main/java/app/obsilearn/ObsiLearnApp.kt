@@ -330,12 +330,12 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
         player.upNext = { cur -> upcoming(cur) }
         // Next on the widget: the lesson you left is not marked done, and the queue moves on.
         player.onSkipped = { left, started ->
-            queue.remove(left); queue.remove(started)
+            queue.remove(left); queue.started(started)
             advanced.tryEmit(started)
         }
         player.onAdvanced = { ended, started ->
             finished(ended); autoClip(ended)
-            queue.remove(ended); queue.remove(started)
+            queue.remove(ended); queue.started(started)
             advanced.tryEmit(started)
         }
         appScope.launch(kotlinx.coroutines.Dispatchers.Main) { queue.ids.collect { player.queueChanged() } }

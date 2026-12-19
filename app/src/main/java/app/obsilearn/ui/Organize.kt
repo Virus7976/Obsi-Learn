@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
@@ -206,6 +207,7 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Vid
     // Looking costs nothing. A choice that needs the video in the library puts it there first.
     fun act(block: () -> Unit) { if (inLib) block() else scope.launch { if (app.addToLibrary(videoId)) block() } }
     var step by remember(videoId) { mutableStateOf<String?>(null) }
+    var queueChoice by remember(videoId) { mutableStateOf(false) }
 
     val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = false)
     // A deeper step slides in inside this sheet, and gets the whole height.
@@ -247,9 +249,14 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Vid
                     onDismiss(); nav.openVideo(v.meta.parent)
                 }
             } else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ActionTile(Icons.Rounded.PlayArrow, "Play next", false, Modifier.weight(1f)) { act { app.queue.playNext(videoId); onDismiss() } }
-                ActionTile(Icons.Rounded.QueueMusic, if (inQueue) "In queue" else "Queue", inQueue, Modifier.weight(1f)) {
-                    act { if (inQueue) app.queue.remove(videoId) else app.queue.add(videoId) }
+                // The bar under the screen says where it went, and offers the other place and Undo.
+                ActionTile(Icons.Rounded.PlayArrow, "Play next", false, Modifier.weight(1f)) { act { app.queue.playNext(listOf(videoId), tell = true); onDismiss() } }
+                // A tap adds at the place set in Settings › Queue; holding asks where.
+                ActionTile(
+                    Icons.Rounded.QueueMusic, if (inQueue) "In queue" else "Queue", inQueue, Modifier.weight(1f),
+                    onLongClick = { queueChoice = true },
+                ) {
+                    act { if (inQueue) app.queue.remove(videoId) else { app.queue.add(videoId); onDismiss() } }
                 }
                 val later = playlists.firstOrNull { it.id == WATCH_LATER }?.videoIds?.contains(videoId) == true
                 ActionTile(if (later) Icons.Rounded.CheckCircle else Icons.Rounded.WatchLater, if (later) "On the list" else "Watch later", later, Modifier.weight(1f)) {
@@ -290,6 +297,18 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Vid
                 failed[videoId] ?: "The last try failed.",
                 style = MaterialTheme.typography.bodySmall, color = scheme.error,
             )
+            if (queueChoice) QueueChoiceSheet(
+                onPick = { at -> act { app.queue.put(listOf(videoId), at); onDismiss() } },
+                onDismiss = { queueChoice = false },
+            )
+
+            // In the queue: move it without dragging, or take it out.
+            val qAt = queue.indexOf(videoId)
+            if (qAt >= 0) GroupCard {
+                if (qAt > 0) ListRow(Icons.Rounded.VerticalAlignTop, "Play next") { app.queue.playNext(videoId) }
+                if (qAt < queue.size - 1) ListRow(Icons.Rounded.ArrowDownward, "Move to end") { app.queue.moveToEnd(videoId) }
+                ListRow(Icons.Rounded.Close, "Remove from queue") { app.queue.remove(videoId); onDismiss() }
+            }
 
             // Most used first: put it on a playlist. Everything below opens with a swipe up.
             if (inLib) GroupCard {
@@ -491,20 +510,32 @@ private fun ActionTile(
     active: Boolean,
     modifier: Modifier = Modifier,
     busy: Float? = null,
+    /** Holding the tile, for a second choice. */
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     androidx.compose.material3.Surface(
-        onClick = {
-            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.ContextClick)
-            onClick()
-        },
         modifier = modifier,
         shape = RoundedCornerShape(22.dp),
         color = if (active) scheme.primaryContainer else scheme.surfaceContainerHigh,
     ) {
-        Column(Modifier.padding(vertical = 14.dp, horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(
+            Modifier.fillMaxWidth()
+                .combinedClickable(
+                    role = androidx.compose.ui.semantics.Role.Button,
+                    onLongClickLabel = if (onLongClick != null) "Choose where" else null,
+                    onLongClick = onLongClick?.let { hold ->
+                        { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); hold() }
+                    },
+                    onClick = {
+                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.ContextClick)
+                        onClick()
+                    },
+                )
+                .padding(vertical = 14.dp, horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val tint = if (active) scheme.onPrimaryContainer else scheme.onSurface
             if (busy != null) {
                 if (busy >= 0f) androidx.compose.material3.CircularProgressIndicator(progress = { busy }, modifier = Modifier.size(24.dp), strokeWidth = 3.dp)
@@ -601,8 +632,8 @@ private fun PlaylistHeader(p: Playlist, onBack: () -> Unit) {
         PillButton("Play all", {
             val ids = p.videoIds.filter { app.library.get(it) != null }
             if (ids.isNotEmpty()) {
-                app.queue.clear()
-                app.queue.add(*ids.drop(1).toTypedArray())
+                // The rest of the playlist becomes the queue, in order. It is not an add, so no bar.
+                app.queue.replace(ids.drop(1))
                 val v = app.library.get(ids.first())!!
                 app.player.load(v.meta.id, v.meta.title, v.meta.author, 0.0, force = true)
             }

@@ -214,6 +214,8 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     }
     val ps = app.player.state.collectAsState()
     val snackbar = remember { SnackbarHostState() }
+    // "Added to the queue" from the lesson's menu, with the other place and Undo.
+    QueueAddedHost(app.queue, snackbar)
 
     // Read from the phone off the main thread: a long transcript takes a while to decode.
     // Coming back to the same lesson (from one of its files, or its course) shows the transcript at once.
@@ -833,7 +835,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
         SnackbarHost(
             snackbar,
             Modifier.align(Alignment.BottomCenter).padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 72.dp),
-        )
+        ) { ObsiSnackbar(it) }
     }
 
     // A highlight picked in search: show the place it came from.

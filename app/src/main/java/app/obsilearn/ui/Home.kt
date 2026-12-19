@@ -263,6 +263,8 @@ fun HomeScreen(
     var refreshing by remember { mutableStateOf(false) }
     val pullState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
     val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
+    // "Added to the queue" with the other place (Play next or the end) and Undo, from anywhere on this screen.
+    QueueAddedHost(app.queue, snackbar)
     // Every way of marking a video lands here, so each one can be undone the same way.
     fun toggleDone(id: String) {
         val was = videos.firstOrNull { it.meta.id == id }?.done ?: return
@@ -542,7 +544,7 @@ fun HomeScreen(
             snackbar,
             Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.systemBars)
                 .padding(bottom = (if (nowId != null) 64.dp else 8.dp) + (if (tabbed) 72.dp else 4.dp)),
-        )
+        ) { ObsiSnackbar(it) }
     }
 }
 
