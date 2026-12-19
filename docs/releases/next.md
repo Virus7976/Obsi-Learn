@@ -24,3 +24,4 @@
 - Playlist delete, lesson remove and new playlist are sheets like the rest of the app.
 - Empty queue says "Hold a lesson, then tap Queue."
 - The Now playing widget stops redrawing while the screen is off.
+- Settings › Updates shows an Install button when Android waits for you to approve an update.
