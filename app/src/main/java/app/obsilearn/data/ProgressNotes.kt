@@ -39,11 +39,29 @@ object ProgressNotes {
     /** The round the note is on. 1 for a note from before rounds. */
     fun round(text: String): Int = roundLine.find(text.substringBefore("\n---\n\n", text))?.groupValues?.get(1)?.toIntOrNull() ?: 1
 
-    /** What you wrote under the end line. */
-    fun tail(text: String): String {
+    /** What you wrote under the end line. When the end line was edited or taken out: everything after the last lesson line. */
+    fun tail(text: String): String = keep(text).orEmpty()
+
+    /**
+     * What a new note must keep of [text]. Null when the note has neither the end line nor a lesson line, so
+     * there is no telling which part is yours: then the note is not written over at all.
+     */
+    fun keep(text: String): String? {
+        if (text.isBlank()) return ""
         val i = text.indexOf(END)
-        return if (i < 0) "" else text.substring(i + END.length).trimStart('\n', '\r')
+        if (i >= 0) return text.substring(i + END.length).trimStart('\n', '\r')
+        val lines = text.lines()
+        val last = lines.indexOfLast { line.containsMatchIn(it) }
+        if (last < 0) return null
+        return lines.drop(last + 1).joinToString("\n").trim('\n', '\r')
     }
+
+    /** A mark from a note taken into a lesson's saved state: what a pull does, and what a write does before it writes. */
+    fun take(v: SavedVideo, m: Mark, now: Long = System.currentTimeMillis()): SavedVideo = v.copy(
+        doneAt = if (!m.done) 0L else if (v.done) v.doneAt else m.changed.takeIf { it > 0 } ?: now,
+        doneChangedAt = if (m.done != v.done) m.changed else v.doneChangedAt,
+        positionSec = m.pos, playedAt = m.at,
+    )
 
     fun fileName(course: Course): String = course.title.replace(Regex("""[\\/:*?"<>|#^\[\]]"""), " ").replace(Regex("\\s+"), " ").trim().ifBlank { "Course" }
 
@@ -189,17 +207,49 @@ object ProgressNotes {
 
         fun read(course: Course): String? = runCatching { file(course)?.let(::readText) }.getOrNull()
 
-        /** Writes the note, keeping what you wrote under the end line. */
-        fun write(course: Course, videos: Map<String, SavedVideo>, rounds: CourseRounds = CourseRounds()): Boolean = runCatching {
+        /** How a write went. Later: not now (the library or the note is not in step yet); it is tried again. */
+        enum class Wrote { Ok, Later, Failed }
+
+        /**
+         * Writes the note, keeping what you wrote under the end line.
+         *
+         * The note may have changed since the app last wrote it: a box ticked in Obsidian, another phone's place.
+         * Those are merged in first, and handed to [taken] so the library takes them too, so a write never undoes
+         * them. A note another phone already started a new round in is left alone: a pull takes that round first.
+         * [skip] is a lesson that keeps its own state (the one playing now).
+         */
+        fun write(
+            course: Course, videos: Map<String, SavedVideo>, rounds: CourseRounds = CourseRounds(),
+            skip: String? = null, taken: (Map<String, Mark>) -> Unit = {},
+        ): Wrote = runCatching {
+            // A lesson the library has no place for yet would be written as not done: wait for the library.
+            if (course.lessons.any { videos[it.id] == null }) return Wrote.Later
             val existing = file(course)
             val old = existing?.let(::readText).orEmpty()
-            val text = render(course, videos, tail(old), System.currentTimeMillis(), rounds)
+            var mine = videos
+            if (old.isNotEmpty()) {
+                val noteRound = round(old)
+                if (noteRound > rounds.current) return Wrote.Later
+                if (noteRound == rounds.current) {
+                    val changes = merge(parse(old), videos).filterKeys { it != skip }
+                    if (changes.isNotEmpty()) {
+                        mine = videos + changes.mapValues { (id, m) -> take(videos.getValue(id), m) }
+                        taken(changes)
+                    }
+                }
+            }
+            val kept = keep(old) ?: return Wrote.Failed.also { unreadable = nameOf(course) }
+            val text = render(course, mine, kept, System.currentTimeMillis(), rounds)
             // The same lessons, the same marks: no write, so the vault sync has nothing to send.
-            if (old.isNotEmpty() && old.substringAfter("\n---\n") == text.substringAfter("\n---\n")) return true
+            if (old.isNotEmpty() && old.substringAfter("\n---\n") == text.substringAfter("\n---\n")) return Wrote.Ok
             val name = nameOf(course) + ".md"
-            val f = existing ?: dir.createFile("application/octet-stream", name)?.also { files[name.lowercase()] = it } ?: return false
+            val f = existing ?: dir.createFile("application/octet-stream", name)?.also { files[name.lowercase()] = it } ?: return Wrote.Failed
             context.contentResolver.openOutputStream(f.uri, "wt")!!.bufferedWriter().use { it.write(text) }
-            true
-        }.getOrDefault(false)
+            Wrote.Ok
+        }.getOrDefault(Wrote.Failed)
+
+        /** The last note left alone because its lesson lines and end line were gone, so nothing in it was safe to replace. */
+        var unreadable: String? = null
+            private set
     }
 }

@@ -151,6 +151,17 @@ class ProgressNotesTest {
         assertTrue(again.trimEnd().endsWith("My thoughts on this course."))
     }
 
+    @Test fun yourNotesStayWhenTheEndLineIsGone() {
+        val first = ProgressNotes.render(course, emptyMap(), "", 0)
+        val mine = first.replace(ProgressNotes.END, "my edited line") + "\nMy thoughts.\n"
+        val kept = ProgressNotes.keep(mine)!!
+        assertTrue(kept.contains("my edited line"))
+        assertTrue(kept.contains("My thoughts."))
+        // No lesson lines and no end line: nothing is safe to replace.
+        assertEquals(null, ProgressNotes.keep("Just my own text."))
+        assertEquals("", ProgressNotes.keep(""))
+    }
+
     @Test fun tickedInObsidianCountsAsDoneAndNewerPlaceWins() {
         val l = course.lessons
         val text = ProgressNotes.render(course, mapOf(l[1].id to v(l[1].id, pos = 300.0, at = 200)), "", 0)

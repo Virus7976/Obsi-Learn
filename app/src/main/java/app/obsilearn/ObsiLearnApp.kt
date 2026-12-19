@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 
 class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.core.widget.WidgetPlayerApp, WidgetSource {
     override lateinit var settings: SettingsStore
@@ -435,6 +436,9 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
     private fun watchProgressNotes() {
         appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             runCatching { moveOldNotesOnce() }
+            // What Obsidian or another phone changed while the app was closed comes in before the first write,
+            // also when the app starts with no screen (the player, a widget, a save in the background).
+            if (learn.value.progressNotes) runCatching { pullNow() }
             kotlinx.coroutines.flow.combine(library.videos, player.state.map { it.playing }.distinctUntilChanged(), learn.state, rounds.state) { v: List<app.obsilearn.data.SavedVideo>, playing: Boolean, l: app.obsilearn.data.LearnSettings, _: Any -> Triple(v, playing, l) }
                 .debounce(2500L)
                 .collect { (videos, playing, l) ->
@@ -443,6 +447,11 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
                     val all = courses.courses
                     // Listed once for the whole pass, and only when some note needs writing.
                     val notes by lazy { app.obsilearn.data.ProgressNotes.folder(this@ObsiLearnApp, settings.value, notesFolder(), true, all) }
+                    val playingId = player.state.value.let { if (it.playing) it.videoId else null }
+                    // Ticks and places the notes had that the app did not: the library takes them too.
+                    val taken = HashMap<String, app.obsilearn.data.ProgressNotes.Mark>()
+                    var failed = false
+                    var later = false
                     for (c in all) {
                         val sig = c.lessons.joinToString(",") { les ->
                             val v = byId[les.id]
@@ -452,19 +461,52 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
                         // While it plays, only a lesson that just got done is worth a write.
                         val before = written[c.id]
                         if (playing && before != null && before.count { it == 'x' } == sig.count { it == 'x' }) continue
-                        if (notes?.write(c, byId, rounds.of(c.id)) == true) written[c.id] = sig
+                        val folder = notes
+                        if (folder == null) { failed = app.obsi.core.obsidian.VaultNotes.hasVault(settings.value); break }
+                        when (folder.write(c, byId, rounds.of(c.id), playingId) { taken.putAll(it) }) {
+                            app.obsilearn.data.ProgressNotes.Folder.Wrote.Ok -> written[c.id] = sig
+                            app.obsilearn.data.ProgressNotes.Folder.Wrote.Later -> later = true
+                            app.obsilearn.data.ProgressNotes.Folder.Wrote.Failed -> failed = true
+                        }
                     }
+                    if (taken.isNotEmpty()) library.editEach(taken.mapValues { (_, m) -> { v: app.obsilearn.data.SavedVideo -> app.obsilearn.data.ProgressNotes.take(v, m) } })
+                    // A note in a newer round (another phone started the course again): a pull takes it in first.
+                    if (later) runCatching { pullNow() }
+                    if (failed) noteWriteFailed(notes?.unreadable)
                 }
+        }
+    }
+
+    private var toldNoteFailure = false
+
+    /** A course note could not be written. Said once per run of the app, plainly, with what to do. Never silent. */
+    private suspend fun noteWriteFailed(unreadable: String?) {
+        if (toldNoteFailure) return
+        toldNoteFailure = true
+        val lost = app.obsi.core.obsidian.VaultNotes.access(this, settings.value) == app.obsi.core.obsidian.VaultNotes.Access.Lost
+        val msg = when {
+            lost -> "ObsiLearn lost access to your vault, so course notes are not saved. Pick its folder again: Settings › Obsidian."
+            unreadable != null -> "Left the note \"$unreadable\" as it is: its lesson lines are gone. Move your text out of it to let ObsiLearn write it again."
+            else -> "Could not save course notes to your vault. Check Settings › Obsidian."
+        }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+            android.widget.Toast.makeText(this@ObsiLearnApp, msg, android.widget.Toast.LENGTH_LONG).show()
         }
     }
 
     /** Reads every course note in the vault and takes what another phone did there. Runs when the app comes back. */
     fun pullProgressNotes() {
         if (!learn.value.progressNotes) return
-        appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        appScope.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { pullNow() } }
+    }
+
+    private val pulling = kotlinx.coroutines.sync.Mutex()
+
+    private suspend fun pullNow(): Unit = pulling.withLock {
+        run {
             val byId = library.videos.value.associateBy { it.meta.id }
             val all = courses.courses
-            val notes = app.obsilearn.data.ProgressNotes.folder(this@ObsiLearnApp, settings.value, notesFolder(), false, all) ?: return@launch
+            val notes = app.obsilearn.data.ProgressNotes.folder(this@ObsiLearnApp, settings.value, notesFolder(), false, all) ?: return@run
             // Every change of the pass, written to the library at once.
             val edits = HashMap<String, (app.obsilearn.data.SavedVideo) -> app.obsilearn.data.SavedVideo>()
             for (c in all) {
@@ -482,13 +524,7 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
                 for ((id, m) in changes) {
                     // The lesson playing now keeps its own place.
                     if (player.state.value.videoId == id && player.state.value.playing) continue
-                    edits[id] = { v ->
-                        v.copy(
-                            doneAt = if (!m.done) 0L else if (v.done) v.doneAt else m.changed.takeIf { it > 0 } ?: System.currentTimeMillis(),
-                            doneChangedAt = if (m.done != v.done) m.changed else v.doneChangedAt,
-                            positionSec = m.pos, playedAt = m.at,
-                        )
-                    }
+                    edits[id] = { v -> app.obsilearn.data.ProgressNotes.take(v, m) }
                 }
             }
             library.editEach(edits)
