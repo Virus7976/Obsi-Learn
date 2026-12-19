@@ -64,6 +64,26 @@
     {
       "name": "Tags",
       "type": "text"
+    },
+    {
+      "name": "obsi_id",
+      "type": "text"
+    },
+    {
+      "name": "type",
+      "type": "text"
+    },
+    {
+      "name": "app",
+      "type": "text"
+    },
+    {
+      "name": "highlights",
+      "type": "number"
+    },
+    {
+      "name": "updated",
+      "type": "date"
     }
   ],
   "reader_settings": {
