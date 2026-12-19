@@ -5,3 +5,8 @@
 - A quick double tap on Settings, a settings page or a source no longer opens the same screen twice, so Back works the first time.
 - Searching courses on Home forgives skipped letters, like every other search.
 - Holding a file in the Files tab buzzes, like holding a lesson.
+- Small text pop-ups (default subject, Obsi folder, tags, template name) open as a sheet from the bottom with a Save button.
+- The Save to Obsidian sheet and the highlight note box use the app's one text box look.
+- The Install button for an update says how much mobile data it uses when you are not on Wi-Fi, and a download that was already done is not fetched again.
+- Highlights from the other Obsi apps and their Review count no longer blink empty each time you open a page.
+- Putting a backup back can no longer be undone by a save landing at the same moment.
