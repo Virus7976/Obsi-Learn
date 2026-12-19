@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.Edit
@@ -118,12 +119,16 @@ fun CourseSheet(courseId: String, onDismiss: () -> Unit, onNotice: (String, (() 
     val ids = remember(c) { c.lessons.map { it.id } }
     val round = (allRounds[courseId]?.current ?: 1) + 1
     var step by remember(courseId) { mutableStateOf<String?>(null) }
+    // A step opened from More goes back to More; one opened from the first page goes back there.
+    var parent by remember(courseId) { mutableStateOf<String?>(null) }
+    fun go(to: String) { parent = step; step = to }
+    fun back() { step = if (step == "more") null else parent.takeIf { it != step } }
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     LaunchedEffect(step) { if (step != null) runCatching { sheet.expand() } }
     val scheme = MaterialTheme.colorScheme
 
     SmoothSheet(onDismissRequest = onDismiss, sheetState = sheet) {
-        SheetPages(step, onBack = { step = null }) { page ->
+        SheetPages(step, onBack = { back() }, depth = { when (it) { null -> 0; "more" -> 1; else -> 2 } }) { page ->
             when (page) {
                 null -> Column(
                     Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 20.dp),
@@ -139,25 +144,31 @@ fun CourseSheet(courseId: String, onDismiss: () -> Unit, onNotice: (String, (() 
                             )
                         }
                     }
+                    // The few things done most; everything else is under More, so this page reads at a glance.
                     GroupCard {
-                        ListRow(Icons.Rounded.Edit, "Rename") { step = "rename" }
-                        RowDivider()
-                        ListRow(Icons.Rounded.DriveFileMove, "Move to a folder", subtitle = FolderTree.where(c.folder).ifEmpty { "Not in a folder" }) { step = "move" }
-                    }
-                    if (p.total > 0) GroupCard {
-                        val all = p.done == p.total
-                        ListRow(if (all) Icons.Rounded.RadioButtonUnchecked else Icons.Rounded.CheckCircle, if (all) "Mark all not done" else "Mark all done") {
-                            val undo = app.setDoneWithUndo(ids, !all)
-                            onDismiss()
-                            onNotice(doneWords(ids.size, !all), undo)
+                        ListRow(Icons.Rounded.DriveFileMove, "Move to a folder", subtitle = FolderTree.where(c.folder).ifEmpty { "Not in a folder" }) { go("move") }
+                        if (p.total > 0) {
+                            RowDivider()
+                            val all = p.done == p.total
+                            ListRow(if (all) Icons.Rounded.RadioButtonUnchecked else Icons.Rounded.CheckCircle, if (all) "Mark all not done" else "Mark all done") {
+                                val undo = app.setDoneWithUndo(ids, !all)
+                                onDismiss()
+                                onNotice(doneWords(ids.size, !all), undo)
+                            }
                         }
                         RowDivider()
-                        ListRow(Icons.Rounded.Replay, "Start round $round") { step = "round" }
-                    }
-                    GroupCard {
-                        ListRow(Icons.Rounded.Download, "Save offline", subtitle = ids.count { it in saved }.takeIf { it > 0 }?.let { "$it of ${ids.size} on this phone" }) { step = "offline" }
+                        ListRow(Icons.Rounded.Download, "Save offline", subtitle = ids.count { it in saved }.takeIf { it > 0 }?.let { "$it of ${ids.size} on this phone" }) { go("offline") }
                         RowDivider()
-                        ListRow(Icons.Rounded.Description, "Open the course note") {
+                        ListRow(Icons.Rounded.MoreHoriz, "More") { go("more") }
+                    }
+                }
+                "more" -> Column(
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 8.dp, end = 20.dp, bottom = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    SheetHeader("More", onBack = { step = null })
+                    GroupCard(Modifier.padding(start = 12.dp)) {
+                        ListRow(Icons.Rounded.Description, "Open note") {
                             val s = app.settings.value
                             if (!VaultNotes.hasVault(s)) android.widget.Toast.makeText(ctx, "Pick your vault folder first: Settings, then Obsidian.", android.widget.Toast.LENGTH_SHORT).show()
                             else {
@@ -166,12 +177,17 @@ fun CourseSheet(courseId: String, onDismiss: () -> Unit, onNotice: (String, (() 
                                 onDismiss()
                             }
                         }
+                        RowDivider()
+                        ListRow(Icons.Rounded.Edit, "Rename") { go("rename") }
+                        if (p.total > 0) {
+                            RowDivider()
+                            ListRow(Icons.Rounded.Replay, "Start round $round") { go("round") }
+                        }
                         if (app.courses.source(c.sourceId)?.kind !in setOf("hub", "links", "feed")) {
                             RowDivider()
                             ListRow(Icons.Rounded.Tune, "Change how it is shown") { onDismiss(); SetupNav.open(c.sourceId) }
                         }
-                    }
-                    GroupCard {
+                        RowDivider()
                         if (c.hidden) ListRow(Icons.Rounded.Visibility, "Show on the courses page") {
                             app.courses.editCourse(c.id) { it.copy(hidden = false) }
                             onDismiss()
@@ -181,10 +197,11 @@ fun CourseSheet(courseId: String, onDismiss: () -> Unit, onNotice: (String, (() 
                             onDismiss()
                             onHidden()
                         }
+                        RowDivider()
                         PrivateListRow("course", c.id) { onDismiss(); onHidden() }
                     }
                 }
-                "rename" -> TextStep("Rename", initial = c.title, saveLabel = "Rename", onBack = { step = null }) { name ->
+                "rename" -> TextStep("Rename", initial = c.title, saveLabel = "Rename", onBack = { back() }) { name ->
                     val old = c.title
                     app.courses.rename(c.id, name)
                     onDismiss()
@@ -206,27 +223,27 @@ fun CourseSheet(courseId: String, onDismiss: () -> Unit, onNotice: (String, (() 
                             onDismiss()
                             onNotice(if (path.isBlank()) "Moved to the top" else "Moved to ${FolderTree.name(path)}") { app.courses.editCourse(c.id) { it.copy(folder = old) } }
                         },
-                        onBack = { step = null },
+                        onBack = { back() },
                         newIn = now,
                     )
                 }
                 "round" -> ConfirmStep(
                     "Start round $round?",
                     "Every lesson starts again, not done. Round ${round - 1} is kept, with ${p.done} of ${p.total} done. Highlights and notes stay.",
-                    "Start round $round", "Cancel", onBack = { step = null },
+                    "Start round $round", "Cancel", onBack = { back() },
                 ) { app.startNewRound(c.id); onDismiss() }
                 "offline" -> Column(
                     Modifier.navigationBarsPadding().padding(start = 8.dp, end = 20.dp, bottom = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    SheetHeader("Save offline", onBack = { step = null })
+                    SheetHeader("Save offline", onBack = { back() })
                     GroupCard(Modifier.padding(start = 12.dp)) {
-                        ListRow(Icons.Rounded.Movie, "Save every lesson", subtitle = "Plays with no internet.") { app.offline.saveAll(ids, audioOnly = false); onDismiss() }
+                        ListRow(Icons.Rounded.Movie, "Save every lesson") { app.offline.saveAll(ids, audioOnly = false); onDismiss() }
                         RowDivider()
-                        ListRow(Icons.Rounded.Headphones, "Save the sound only", subtitle = "Much smaller. For listening.") { app.offline.saveAll(ids, audioOnly = true); onDismiss() }
+                        ListRow(Icons.Rounded.Headphones, "Save the sound only", subtitle = "Much smaller") { app.offline.saveAll(ids, audioOnly = true); onDismiss() }
                         if (ids.any { it in saved }) {
                             RowDivider()
-                            ListRow(Icons.Rounded.DownloadDone, "Remove the copies", subtitle = "Frees the space. It still plays online.") { ids.forEach { app.offline.remove(it) }; onDismiss() }
+                            ListRow(Icons.Rounded.DownloadDone, "Remove the copies") { ids.forEach { app.offline.remove(it) }; onDismiss() }
                         }
                     }
                 }
