@@ -14,3 +14,4 @@
 - A course folder's menu: Open, More; Delete at the bottom.
 - Read aloud uses much less battery with the screen off. The spoken word is only followed while the page is on screen.
 - The lock screen picture for read aloud is made once and kept, and a phone voice or saved audio no longer keeps Wi-Fi awake.
+- Lesson links in notes are read by the shared link reader: a bad link is ignored, and a time past the end is capped. Tapping one while that lesson plays jumps there.
