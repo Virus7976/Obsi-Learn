@@ -68,15 +68,22 @@ private val Sprites = mapOf(
     "invader" to listOf("..#..#..", "...##...", "..####..", ".##oo##.", "########", "#.####.#", "#.#..#.#", "...##..."),
 )
 
+/** The hop of [PixelIndicator]. Called only while it loads, so the animation stops with it. */
+@Composable
+private fun pixelHop(): androidx.compose.runtime.State<Float> = rememberInfiniteTransition(label = "pixel").animateFloat(
+    0f, 1f, infiniteRepeatable(tween(420, easing = LinearEasing), RepeatMode.Reverse), label = "hop",
+)
+
 /** A small pixel character that grows as you pull and hops while it loads. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BoxScope.PixelIndicator(state: PullToRefreshState, refreshing: Boolean, char: String) {
     val sprite = Sprites[char] ?: return
     val fraction = if (refreshing) 1f else state.distanceFraction.coerceIn(0f, 1.3f)
-    val hop by rememberInfiniteTransition(label = "pixel").animateFloat(
-        0f, 1f, infiniteRepeatable(tween(420, easing = LinearEasing), RepeatMode.Reverse), label = "hop",
-    )
+    // Nothing pulled and nothing loading: draw nothing and run no animation, so the screen can rest.
+    if (fraction <= 0f) return
+    // The hop runs only while it loads. A forever animation kept the screen at its fastest refresh rate.
+    val hop = if (refreshing) pixelHop() else null
     val body = M3.colorScheme.primary
     val eye = M3.colorScheme.onPrimary
     Canvas(
@@ -85,7 +92,7 @@ fun BoxScope.PixelIndicator(state: PullToRefreshState, refreshing: Boolean, char
             .size(44.dp)
             .graphicsLayer {
                 val rest = 12.dp.toPx()
-                translationY = fraction.coerceAtMost(1f) * (rest + 20.dp.toPx()) - 44.dp.toPx() - (if (refreshing) hop * 8.dp.toPx() else 0f)
+                translationY = fraction.coerceAtMost(1f) * (rest + 20.dp.toPx()) - 44.dp.toPx() - (hop?.value ?: 0f) * 8.dp.toPx()
                 alpha = fraction.coerceAtMost(1f)
                 val s = 0.5f + 0.5f * fraction.coerceAtMost(1f)
                 scaleX = s
