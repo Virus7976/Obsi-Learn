@@ -8,11 +8,19 @@ course: "[[History 101]]"
 module: "Week 2"
 created: TODAY
 description: "First line."
+obsi_id: "obsilearn:abc12345678"
+type: "obsilearn-lesson"
+app: "ObsiLearn"
+highlights: 5
+updated: TODAY
 ---
 
 My own words.
 
-> ==🟡genetics and poverty==
+> ==🔴genetics and poverty==
+> [0:03](obsilearn://lesson/abc12345678?t=3)
+
+^hl-a
 
 > ==🟢a brand new thought==
 > [1:05](obsilearn://lesson/abc12345678?t=65)
@@ -20,12 +28,16 @@ My own words.
 my own
 note #idea #big-one
 
-- [2:05](obsilearn://lesson/abc12345678?t=125) a note while it plays #song
+^hl-b
+
+- [2:05](obsilearn://lesson/abc12345678?t=125) a note while it plays #song ^hl-c
 
 > ==🟡look at this chart==
 > [3:20](obsilearn://lesson/abc12345678?t=200)
 
 ![](https://x.test/a%20b.png)
+
+^hl-d
 
 > ==🟡the context one==
 > [5:00](obsilearn://lesson/abc12345678?t=300)
@@ -41,4 +53,4 @@ note #idea #big-one
 - **eugenics**: a bad idea
   > the eugenics debate
 
-#5/7
+#6/12

@@ -8,10 +8,17 @@ created: TODAY
 description: "First line."
 tags:
   - "obsilearn/lesson"
+obsi_id: "obsilearn:abc12345678"
+type: "obsilearn-lesson"
+app: "ObsiLearn"
+highlights: 5
+updated: TODAY
 ---
 
 > ==🔴genetics and poverty==
 > [0:03](obsilearn://lesson/abc12345678?t=3)
+
+^hl-a
 
 > ==🟢a brand new thought==
 > [1:05](obsilearn://lesson/abc12345678?t=65)
@@ -19,12 +26,16 @@ tags:
 my own
 note #idea #big-one
 
-- [2:05](obsilearn://lesson/abc12345678?t=125) a note while it plays #song
+^hl-b
+
+- [2:05](obsilearn://lesson/abc12345678?t=125) a note while it plays #song ^hl-c
 
 > ==🟡look at this chart==
 > [3:20](obsilearn://lesson/abc12345678?t=200)
 
 ![](https://x.test/a%20b.png)
+
+^hl-d
 
 > ==🟡the context one==
 > [5:00](obsilearn://lesson/abc12345678?t=300)
@@ -49,10 +60,17 @@ created: TODAY
 description: "First line."
 tags:
   - "obsilearn/lesson"
+obsi_id: "obsilearn:abc12345678"
+type: "obsilearn-lesson"
+app: "ObsiLearn"
+highlights: 5
+updated: TODAY
 ---
 
 > ==🔴genetics and poverty==
 > [0:03](obsilearn://lesson/abc12345678?t=3)
+
+^hl-a
 
 > ==🟢a brand new thought==
 > [1:05](obsilearn://lesson/abc12345678?t=65)
@@ -60,12 +78,16 @@ tags:
 my own
 note #idea #big-one
 
-- [2:05](obsilearn://lesson/abc12345678?t=125) a note while it plays #song
+^hl-b
+
+- [2:05](obsilearn://lesson/abc12345678?t=125) a note while it plays #song ^hl-c
 
 > ==🟡look at this chart==
 > [3:20](obsilearn://lesson/abc12345678?t=200)
 
 ![](https://x.test/a%20b.png)
+
+^hl-d
 
 > ==🟡the context one==
 > [5:00](obsilearn://lesson/abc12345678?t=300)
@@ -90,24 +112,37 @@ created: TODAY
 description:
 tags:
   - "obsilearn/lesson"
+obsi_id: "obsilearn:file0000001"
+type: "obsilearn-lesson"
+app: "ObsiLearn"
+highlights: 6
+updated: TODAY
 ---
 
 > ![](file:///pics/a%20b.png) [Start of the PDF ↗](obsilearn://file/file0000001?t=0)
 
 pic note
 
+^hl-p
+
 > ==🔴genetics and poverty== [Start of the PDF ↗](obsilearn://file/file0000001?t=9)
+
+^hl-a
 
 > ==🟢a brand new thought== [19% in ↗](obsilearn://file/file0000001?t=195)
 
 my own
 note #idea #big-one
 
-- [37% in](obsilearn://file/file0000001?t=375) a note while it plays #song
+^hl-b
+
+- [37% in](obsilearn://file/file0000001?t=375) a note while it plays #song ^hl-c
 
 > ==🟡look at this chart== [60% in ↗](obsilearn://file/file0000001?t=600)
 
 ![](https://x.test/a%20b.png)
+
+^hl-d
 
 > ==🟡the context one== [90% in ↗](obsilearn://file/file0000001?t=900)
 
@@ -126,24 +161,37 @@ created: TODAY
 description:
 tags:
   - "obsilearn/lesson"
+obsi_id: "obsilearn:file0000001"
+type: "obsilearn-lesson"
+app: "ObsiLearn"
+highlights: 6
+updated: TODAY
 ---
 
 > ![](file:///pics/a%20b.png) [Start of the PDF ↗](obsilearn://file/file0000001?t=0)
 
 pic note
 
+^hl-p
+
 > ==🔴genetics and poverty== [Start of the PDF ↗](obsilearn://file/file0000001?t=9)
+
+^hl-a
 
 > ==🟢a brand new thought== [19% in ↗](obsilearn://file/file0000001?t=195)
 
 my own
 note #idea #big-one
 
-- [37% in](obsilearn://file/file0000001?t=375) a note while it plays #song
+^hl-b
+
+- [37% in](obsilearn://file/file0000001?t=375) a note while it plays #song ^hl-c
 
 > ==🟡look at this chart== [60% in ↗](obsilearn://file/file0000001?t=600)
 
 ![](https://x.test/a%20b.png)
+
+^hl-d
 
 > ==🟡the context one== [90% in ↗](obsilearn://file/file0000001?t=900)
 
@@ -160,10 +208,17 @@ author:
 published: 2021-06-04
 Big Idea:
 tags:
+obsi_id: "obsilearn:abc12345678"
+type: "obsilearn-lesson"
+app: "ObsiLearn"
+highlights: 5
+updated: TODAY
 ---
 
 > ==🔴genetics and poverty==
 > [0:03](obsilearn://lesson/abc12345678?t=3)
+
+^hl-a
 
 > ==🟢a brand new thought==
 > [1:05](obsilearn://lesson/abc12345678?t=65)
@@ -171,12 +226,16 @@ tags:
 my own
 note #idea #big-one
 
-- [2:05](obsilearn://lesson/abc12345678?t=125) a note while it plays #song
+^hl-b
+
+- [2:05](obsilearn://lesson/abc12345678?t=125) a note while it plays #song ^hl-c
 
 > ==🟡look at this chart==
 > [3:20](obsilearn://lesson/abc12345678?t=200)
 
 ![](https://x.test/a%20b.png)
+
+^hl-d
 
 > ==🟡the context one==
 > [5:00](obsilearn://lesson/abc12345678?t=300)
@@ -201,10 +260,17 @@ author:
 published: 2021-06-04
 Big Idea:
 tags:
+obsi_id: "obsilearn:abc12345678"
+type: "obsilearn-lesson"
+app: "ObsiLearn"
+highlights: 5
+updated: TODAY
 ---
 
 > ==🔴genetics and poverty==
 > [0:03](obsilearn://lesson/abc12345678?t=3)
+
+^hl-a
 
 > ==🟢a brand new thought==
 > [1:05](obsilearn://lesson/abc12345678?t=65)
@@ -212,12 +278,16 @@ tags:
 my own
 note #idea #big-one
 
-- [2:05](obsilearn://lesson/abc12345678?t=125) a note while it plays #song
+^hl-b
+
+- [2:05](obsilearn://lesson/abc12345678?t=125) a note while it plays #song ^hl-c
 
 > ==🟡look at this chart==
 > [3:20](obsilearn://lesson/abc12345678?t=200)
 
 ![](https://x.test/a%20b.png)
+
+^hl-d
 
 > ==🟡the context one==
 > [5:00](obsilearn://lesson/abc12345678?t=300)
@@ -242,24 +312,37 @@ author:
 published:
 Big Idea:
 tags:
+obsi_id: "obsilearn:file0000001"
+type: "obsilearn-lesson"
+app: "ObsiLearn"
+highlights: 6
+updated: TODAY
 ---
 
 > ![](file:///pics/a%20b.png) [Start of the PDF ↗](obsilearn://file/file0000001?t=0)
 
 pic note
 
+^hl-p
+
 > ==🔴genetics and poverty== [Start of the PDF ↗](obsilearn://file/file0000001?t=9)
+
+^hl-a
 
 > ==🟢a brand new thought== [19% in ↗](obsilearn://file/file0000001?t=195)
 
 my own
 note #idea #big-one
 
-- [37% in](obsilearn://file/file0000001?t=375) a note while it plays #song
+^hl-b
+
+- [37% in](obsilearn://file/file0000001?t=375) a note while it plays #song ^hl-c
 
 > ==🟡look at this chart== [60% in ↗](obsilearn://file/file0000001?t=600)
 
 ![](https://x.test/a%20b.png)
+
+^hl-d
 
 > ==🟡the context one== [90% in ↗](obsilearn://file/file0000001?t=900)
 
@@ -278,24 +361,37 @@ author:
 published:
 Big Idea:
 tags:
+obsi_id: "obsilearn:file0000001"
+type: "obsilearn-lesson"
+app: "ObsiLearn"
+highlights: 6
+updated: TODAY
 ---
 
 > ![](file:///pics/a%20b.png) [Start of the PDF ↗](obsilearn://file/file0000001?t=0)
 
 pic note
 
+^hl-p
+
 > ==🔴genetics and poverty== [Start of the PDF ↗](obsilearn://file/file0000001?t=9)
+
+^hl-a
 
 > ==🟢a brand new thought== [19% in ↗](obsilearn://file/file0000001?t=195)
 
 my own
 note #idea #big-one
 
-- [37% in](obsilearn://file/file0000001?t=375) a note while it plays #song
+^hl-b
+
+- [37% in](obsilearn://file/file0000001?t=375) a note while it plays #song ^hl-c
 
 > ==🟡look at this chart== [60% in ↗](obsilearn://file/file0000001?t=600)
 
 ![](https://x.test/a%20b.png)
+
+^hl-d
 
 > ==🟡the context one== [90% in ↗](obsilearn://file/file0000001?t=900)
 
@@ -316,6 +412,11 @@ created: TODAY
 description: "First line."
 tags:
   - "obsilearn/lesson"
+obsi_id: "obsilearn:abc12345678"
+type: "obsilearn-lesson"
+app: "ObsiLearn"
+highlights: 5
+updated: TODAY
 ---
 
 ## Intro
@@ -338,6 +439,11 @@ created: TODAY
 description: "First line."
 tags:
   - "obsilearn/lesson"
+obsi_id: "obsilearn:abc12345678"
+type: "obsilearn-lesson"
+app: "ObsiLearn"
+highlights: 5
+updated: TODAY
 ---
 
 ## Intro
@@ -360,6 +466,11 @@ created: TODAY
 description:
 tags:
   - "obsilearn/lesson"
+obsi_id: "obsilearn:file0000001"
+type: "obsilearn-lesson"
+app: "ObsiLearn"
+highlights: 6
+updated: TODAY
 ---
 
 [0:01](obsilearn://lesson/file0000001?t=1) hello there
@@ -378,6 +489,11 @@ created: TODAY
 description:
 tags:
   - "obsilearn/lesson"
+obsi_id: "obsilearn:file0000001"
+type: "obsilearn-lesson"
+app: "ObsiLearn"
+highlights: 6
+updated: TODAY
 ---
 
 [0:01](obsilearn://lesson/file0000001?t=1) hello there
@@ -394,6 +510,11 @@ author:
 published: 2021-06-04
 Big Idea:
 tags:
+obsi_id: "obsilearn:abc12345678"
+type: "obsilearn-lesson"
+app: "ObsiLearn"
+highlights: 5
+updated: TODAY
 ---
 
 ## Intro
@@ -416,6 +537,11 @@ author:
 published: 2021-06-04
 Big Idea:
 tags:
+obsi_id: "obsilearn:abc12345678"
+type: "obsilearn-lesson"
+app: "ObsiLearn"
+highlights: 5
+updated: TODAY
 ---
 
 ## Intro
@@ -438,6 +564,11 @@ author:
 published:
 Big Idea:
 tags:
+obsi_id: "obsilearn:file0000001"
+type: "obsilearn-lesson"
+app: "ObsiLearn"
+highlights: 6
+updated: TODAY
 ---
 
 [0:01](obsilearn://lesson/file0000001?t=1) hello there
@@ -456,6 +587,11 @@ author:
 published:
 Big Idea:
 tags:
+obsi_id: "obsilearn:file0000001"
+type: "obsilearn-lesson"
+app: "ObsiLearn"
+highlights: 6
+updated: TODAY
 ---
 
 [0:01](obsilearn://lesson/file0000001?t=1) hello there

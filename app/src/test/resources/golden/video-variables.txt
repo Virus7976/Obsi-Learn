@@ -14,18 +14,24 @@ Second line.
 content = > ==🔴genetics and poverty==
 > [0:03](obsilearn://lesson/abc12345678?t=3)
 
+^hl-a
+
 > ==🟢a brand new thought==
 > [1:05](obsilearn://lesson/abc12345678?t=65)
 
 my own
 note #idea #big-one
 
-- [2:05](obsilearn://lesson/abc12345678?t=125) a note while it plays #song
+^hl-b
+
+- [2:05](obsilearn://lesson/abc12345678?t=125) a note while it plays #song ^hl-c
 
 > ==🟡look at this chart==
 > [3:20](obsilearn://lesson/abc12345678?t=200)
 
 ![](https://x.test/a%20b.png)
+
+^hl-d
 
 > ==🟡the context one==
 > [5:00](obsilearn://lesson/abc12345678?t=300)
@@ -42,18 +48,24 @@ note #idea #big-one
 highlights = > ==🔴genetics and poverty==
 > [0:03](obsilearn://lesson/abc12345678?t=3)
 
+^hl-a
+
 > ==🟢a brand new thought==
 > [1:05](obsilearn://lesson/abc12345678?t=65)
 
 my own
 note #idea #big-one
 
-- [2:05](obsilearn://lesson/abc12345678?t=125) a note while it plays #song
+^hl-b
+
+- [2:05](obsilearn://lesson/abc12345678?t=125) a note while it plays #song ^hl-c
 
 > ==🟡look at this chart==
 > [3:20](obsilearn://lesson/abc12345678?t=200)
 
 ![](https://x.test/a%20b.png)
+
+^hl-d
 
 > ==🟡the context one==
 > [5:00](obsilearn://lesson/abc12345678?t=300)
@@ -92,4 +104,4 @@ category = Debate
 embed = 
 domain = obsilearn
 site = ObsiLearn
-words = 61
+words = 65

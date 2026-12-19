@@ -14,18 +14,26 @@ content = > ![](file:///pics/a%20b.png) [Start of the PDF ↗](obsilearn://file/
 
 pic note
 
+^hl-p
+
 > ==🔴genetics and poverty== [Start of the PDF ↗](obsilearn://file/file0000001?t=9)
+
+^hl-a
 
 > ==🟢a brand new thought== [19% in ↗](obsilearn://file/file0000001?t=195)
 
 my own
 note #idea #big-one
 
-- [37% in](obsilearn://file/file0000001?t=375) a note while it plays #song
+^hl-b
+
+- [37% in](obsilearn://file/file0000001?t=375) a note while it plays #song ^hl-c
 
 > ==🟡look at this chart== [60% in ↗](obsilearn://file/file0000001?t=600)
 
 ![](https://x.test/a%20b.png)
+
+^hl-d
 
 > ==🟡the context one== [90% in ↗](obsilearn://file/file0000001?t=900)
 
@@ -37,18 +45,26 @@ highlights = > ![](file:///pics/a%20b.png) [Start of the PDF ↗](obsilearn://fi
 
 pic note
 
+^hl-p
+
 > ==🔴genetics and poverty== [Start of the PDF ↗](obsilearn://file/file0000001?t=9)
+
+^hl-a
 
 > ==🟢a brand new thought== [19% in ↗](obsilearn://file/file0000001?t=195)
 
 my own
 note #idea #big-one
 
-- [37% in](obsilearn://file/file0000001?t=375) a note while it plays #song
+^hl-b
+
+- [37% in](obsilearn://file/file0000001?t=375) a note while it plays #song ^hl-c
 
 > ==🟡look at this chart== [60% in ↗](obsilearn://file/file0000001?t=600)
 
 ![](https://x.test/a%20b.png)
+
+^hl-d
 
 > ==🟡the context one== [90% in ↗](obsilearn://file/file0000001?t=900)
 
@@ -70,4 +86,4 @@ category = Debate
 embed = 
 domain = obsilearn
 site = ObsiLearn
-words = 66
+words = 71
