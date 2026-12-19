@@ -583,6 +583,16 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                 LessonFilesRow(videoId, lessonHere, Modifier.padding(vertical = 6.dp))
             }
 
+            // ObsiTime: what you are tracking, and "Track Learning/<course>?" while a lesson plays. Shows nothing
+            // when ObsiTime is not on the phone.
+            if (!immersive && !collapsed) {
+                val courseName = remember(videoId) { app.courses.find(videoId)?.first?.title.orEmpty() }
+                app.obsi.core.ui.TimeChip(
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    suggest = if (playing) app.obsi.core.time.TimeClient.suggestion("Learning", courseName.ifBlank { video.meta.title }, null) else null,
+                )
+            }
+
             playerError?.let { e ->
                 if (!immersive) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(e, color = scheme.error, style = MaterialTheme.typography.bodyMedium)
