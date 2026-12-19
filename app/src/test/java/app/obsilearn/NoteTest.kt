@@ -48,7 +48,7 @@ class NoteTest {
     @Test
     fun importReadsTemplatesInOrder() {
         assertEquals(listOf("Default", "Big Idea"), settings.templates.map { it.name })
-        assertEquals(listOf("Liam's Git Vault"), settings.vaults)
+        assertEquals(emptyList<String>(), settings.vaults)
         assertEquals("addToObsidian", settings.saveBehavior)
         assertEquals("multitext", settings.propertyTypes["author"])
     }
@@ -94,7 +94,7 @@ class NoteTest {
     fun defaultTemplateFrontmatter() {
         val t = settings.templates.first { it.name == "Default" }
         val note = NoteBuilder.build(t, base, lines, settings)
-        assertEquals("Courses", note.folder)
+        assertEquals("Obsi/ObsiLearn", note.folder)
         assertEquals("JF Stumps TheSerfs w Eugenics Argument EXTREMELY TRICKY DEBATE", note.name)
         // A lesson note links its course, and has its own tag to filter on.
         assertTrue(note.markdown, note.markdown.contains("course: \"[[Destiny]]\""))

@@ -94,7 +94,7 @@
     "name": "Default",
     "behavior": "create",
     "noteNameFormat": "{{title}}",
-    "path": "Courses",
+    "path": "Obsi/ObsiLearn",
     "noteContentFormat": "{{content}}",
     "context": "",
     "properties": [
@@ -141,7 +141,7 @@
     "name": "Big Idea",
     "behavior": "create",
     "noteNameFormat": "{{title}}",
-    "path": "Clippings",
+    "path": "Obsi/ObsiLearn",
     "noteContentFormat": "{{content}}\n\n[[{{date|date:\"YYYY-MM-DD\"}}]]",
     "properties": [
       {
@@ -176,11 +176,11 @@
       }
     ],
     "triggers": [],
-    "context": "",
-    "vault": "Liam's Git Vault"
+    "context": ""
   },
-  "template_list":["17706624967972mb648x4n","17917187268313zuwbqrlw"],
-  "vaults": [
-    "Liam's Git Vault"
-  ]
+  "template_list": [
+    "17706624967972mb648x4n",
+    "17917187268313zuwbqrlw"
+  ],
+  "vaults": []
 }

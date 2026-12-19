@@ -1017,7 +1017,7 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
         if (settings.value.templates.isNotEmpty()) return
         runCatching {
             val text = assets.open("default_clipper_settings.json").bufferedReader().use { it.readText() }
-            settings.update { ClipperImport.apply(text, it) }
+            settings.update { app.obsi.core.obsidian.BundledTemplates.apply(text, it) }
         }
     }
 }
