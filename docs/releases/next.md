@@ -86,3 +86,7 @@
 - With ObsiTime on your phone, the lesson screen shows what you're tracking; tap it to stop or switch.
 - While a lesson plays, it offers "Track Learning/<course>?", and one tap starts it.
 - ObsiTime appears in the row of Obsi apps.
+- Hold the tab bar at the bottom to switch to your other Obsi apps. A small list opens where you held it, with what each one is doing: what plays, how many cards wait in Review, what ObsiTime tracks. Tap the app to open it, or the line to open that exact thing.
+- Swipe the tab bar sideways to go to the next Obsi app, or back to the one before.
+- With no other Obsi app on the phone, the tab bar works the same as before.
+- Settings › Your Obsi apps says how to switch from the tab bar.
