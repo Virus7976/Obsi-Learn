@@ -51,7 +51,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.obsi.core.data.Omni
+import app.obsi.core.folder.FolderShelf
+import app.obsi.core.folder.FolderTree
+import app.obsi.core.lock.PrivateMarks
+import app.obsi.core.ui.FolderPickPanel
 import app.obsi.core.obsidian.Sender
 import app.obsi.core.obsidian.VaultNotes
 import app.obsi.core.ui.ConfirmStep
@@ -131,7 +134,7 @@ fun CourseSheet(courseId: String, onDismiss: () -> Unit, onNotice: (String, (() 
                         Column(Modifier.weight(1f).padding(start = 14.dp)) {
                             Text(c.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Text(
-                                (if (c.folder.isNotBlank()) c.folder + " · " else "") + "${p.done} of ${p.total} lessons",
+                                (if (c.folder.isNotBlank()) FolderTree.where(c.folder) + " · " else "") + "${p.done} of ${p.total} lessons",
                                 style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -139,7 +142,7 @@ fun CourseSheet(courseId: String, onDismiss: () -> Unit, onNotice: (String, (() 
                     GroupCard {
                         ListRow(Icons.Rounded.Edit, "Rename") { step = "rename" }
                         RowDivider()
-                        ListRow(Icons.Rounded.DriveFileMove, "Move to folder", subtitle = c.folder.ifBlank { null }) { step = "move" }
+                        ListRow(Icons.Rounded.DriveFileMove, "Move to a folder", subtitle = FolderTree.where(c.folder).ifEmpty { "Not in a folder" }) { step = "move" }
                     }
                     if (p.total > 0) GroupCard {
                         val all = p.done == p.total
@@ -187,11 +190,25 @@ fun CourseSheet(courseId: String, onDismiss: () -> Unit, onNotice: (String, (() 
                     onDismiss()
                     onNotice("Renamed") { app.courses.rename(c.id, old) }
                 }
-                "move" -> FolderPicker(app, c, onBack = { step = null }) { path ->
-                    val old = c.folder
-                    app.courses.editCourse(c.id) { it.copy(folder = path) }
-                    onDismiss()
-                    onNotice(if (path.isBlank()) "Moved to the top" else "Moved to ${CourseLists.name(path)}") { app.courses.editCourse(c.id) { it.copy(folder = old) } }
+                "move" -> {
+                    // Courses and podcasts each have their own folders. Typing a new name makes that folder.
+                    val podcast = isPodcast(app, c)
+                    val space = if (podcast) app.podcastFolders else app.courseFolders
+                    val records by FolderShelf.all.collectAsState()
+                    val marks by PrivateMarks.hidden.collectAsState()
+                    val view = remember(data, records, marks) { app.folderView(podcast, data.courses, data.courses.map { it.id }, records, marks, false) }
+                    val now = view.folderOf(c.id)
+                    FolderPickPanel(
+                        "Move to a folder", view.paths, now = now,
+                        onPick = { path ->
+                            val old = c.folder
+                            space.moveItems(listOf(c.id), path)
+                            onDismiss()
+                            onNotice(if (path.isBlank()) "Moved to the top" else "Moved to ${FolderTree.name(path)}") { app.courses.editCourse(c.id) { it.copy(folder = old) } }
+                        },
+                        onBack = { step = null },
+                        newIn = now,
+                    )
                 }
                 "round" -> ConfirmStep(
                     "Start round $round?",
@@ -218,52 +235,3 @@ fun CourseSheet(courseId: String, onDismiss: () -> Unit, onNotice: (String, (() 
         }
     }
 }
-
-/**
- * Picks a folder for [course], by typing a few letters of it, like Obsidian's quick switcher. What you type
- * can also become a new folder, at the top or inside the folder the course is in. "/" makes folders inside folders.
- */
-@Composable
-private fun FolderPicker(app: ObsiLearnApp, course: Course, onBack: () -> Unit, onPick: (String) -> Unit) {
-    val data by app.courses.state.collectAsState()
-    var q by remember { mutableStateOf("") }
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { kotlinx.coroutines.delay(350); runCatching { focus.requestFocus() } }
-    val all = remember(data) { CourseLists.allFolders(data.courses) }
-    val typed = CourseLists.clean(q)
-    val here = CourseLists.clean(course.folder)
-    val found = if (typed.isEmpty()) all.filter { it != here }
-    else all.filter { it != here }.mapNotNull { f -> Omni.fuzzy(f, typed)?.let { f to it.score } }.sortedByDescending { it.second }.map { it.first }
-    Column(
-        Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(start = 8.dp, end = 20.dp, bottom = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        SheetHeader("Move to folder", subtitle = course.title, onBack = onBack)
-        Column(Modifier.padding(start = 12.dp).focusRequester(focus)) {
-            PillField(q, { q = it }, "Find or make a folder", onDone = {
-                when {
-                    found.isNotEmpty() -> onPick(found.first())
-                    typed.isNotEmpty() -> onPick(typed)
-                }
-            })
-        }
-        GroupCard(Modifier.padding(start = 12.dp)) {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (typed.isNotEmpty() && all.none { it.equals(typed, true) }) {
-                    FolderRow(Icons.Rounded.Add, "New folder \"$typed\"", null) { onPick(typed) }
-                    if (here.isNotEmpty()) FolderRow(Icons.Rounded.Add, "New folder \"$typed\" in ${CourseLists.name(here)}", here) { onPick("$here/$typed") }
-                }
-                if (here.isNotEmpty() && typed.isEmpty()) FolderRow(Icons.Rounded.Home, "Top of the courses page", null) { onPick("") }
-                found.take(40).forEach { f -> FolderRow(Icons.Rounded.Folder, CourseLists.name(f), CourseLists.parent(f).ifBlank { null }) { onPick(f) } }
-                if (found.isEmpty() && typed.isEmpty() && here.isEmpty()) Text(
-                    "No folders yet. Type a name to make one.",
-                    Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun FolderRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, under: String?, onClick: () -> Unit) =
-    ListRow(title, under, icon, onClick = onClick)

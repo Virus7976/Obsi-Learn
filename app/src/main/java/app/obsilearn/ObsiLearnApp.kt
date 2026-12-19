@@ -7,6 +7,11 @@ import app.obsi.core.widget.widgetDeck
 
 import app.obsilearn.data.searchLessons
 import app.obsi.core.data.Transcripts
+import app.obsi.core.folder.Filed
+import app.obsi.core.folder.Folder
+import app.obsi.core.folder.FolderSpace
+import app.obsi.core.folder.FolderTree
+import app.obsi.core.folder.FolderView
 
 import app.obsi.core.*
 import app.obsi.core.data.*
@@ -45,6 +50,44 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
     /** Your sources and the courses in them. */
     lateinit var courses: app.obsilearn.data.CourseStore
         private set
+
+    /**
+     * The folders of courses, and of podcasts: the shared folder system of every Obsi app. Each course keeps
+     * its one folder in [app.obsilearn.data.Course.folder]; empty folders and your order are kept by core.
+     */
+    val courseFolders: FolderSpace by lazy { learnFolders(podcasts = false) }
+    val podcastFolders: FolderSpace by lazy { learnFolders(podcasts = true) }
+
+    private fun isFeed(c: app.obsilearn.data.Course) = courses.source(c.sourceId)?.kind == "feed"
+
+    private fun learnFolders(podcasts: Boolean) = FolderSpace(
+        space = if (podcasts) "podcasts" else "courses",
+        noun = if (podcasts) "podcast" else "course",
+        nouns = if (podcasts) "podcasts" else "courses",
+        top = if (podcasts) "Podcasts" else "Courses",
+        read = { courses.state.value.courses.filter { isFeed(it) == podcasts }.map { Filed(it.id, it.folder) } },
+        write = { moves -> courses.editCourses(moves.keys) { c -> moves[c.id]?.let { c.copy(folder = it) } ?: c } },
+    )
+
+    /**
+     * The folders as the screens show them. [all] is every course of the kind, so a count can include private
+     * ones while unlocked; [shown] are the ones on the page now (not hidden, not private).
+     */
+    fun folderView(podcasts: Boolean, all: List<app.obsilearn.data.Course>, shown: Collection<String>, records: List<Folder>, hidden: Set<String>, unlocked: Boolean): FolderView {
+        val space = if (podcasts) "podcasts" else "courses"
+        val list = all.filter { isFeed(it) == podcasts }
+        return FolderView(
+            space, list.map { Filed(it.id, it.folder) }, shown.toHashSet(), records.filter { it.space == space },
+            app.obsi.core.lock.PrivateRules.ids(hidden, FolderTree.KIND), unlocked,
+        )
+    }
+
+    /** True when the course sits in a private folder, so it shows only in Settings › Private. */
+    fun inPrivateFolder(c: app.obsilearn.data.Course): Boolean {
+        val marks = app.obsi.core.lock.PrivateMarks.ids(FolderTree.KIND)
+        if (marks.isEmpty() || c.folder.isBlank()) return false
+        return FolderTree.hiddenBy(c.folder, FolderTree.privatePaths(if (isFeed(c)) "podcasts" else "courses", marks))
+    }
     override lateinit var player: PlayerHost
         private set
     override lateinit var updates: SelfUpdate
@@ -1004,15 +1047,32 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
     /** Lessons and files without those of private courses: for widgets, other Obsi apps, review. */
     private fun shownLessons() = library.videos.value.withoutPrivateLessons(this)
 
-    override fun privateItems(): List<app.obsi.core.lock.PrivateItem> =
-        courses.state.value.courses.filter { app.obsi.core.lock.PrivateMarks.isPrivate("course", it.id) }.map { c ->
-            val podcast = courses.source(c.sourceId)?.kind == "feed"
+    override fun privateItems(): List<app.obsi.core.lock.PrivateItem> {
+        val all = courses.state.value.courses
+        fun item(c: app.obsilearn.data.Course): app.obsi.core.lock.PrivateItem {
+            val podcast = isFeed(c)
             val n = c.lessons.size
-            app.obsi.core.lock.PrivateItem(
+            return app.obsi.core.lock.PrivateItem(
                 "course", c.id, c.title, if (podcast) "Podcasts" else "Courses",
                 "$n ${if (podcast) "episode" else "lesson"}${if (n == 1) "" else "s"}", c.cover,
             )
         }
+        val items = all.filter { app.obsi.core.lock.PrivateMarks.isPrivate("course", it.id) }.map(::item)
+        // A private folder shows with everything in it, which opens from here.
+        val folders = app.obsi.core.lock.PrivateMarks.ids(FolderTree.KIND).mapNotNull { id ->
+            val space = id.substringBefore('|')
+            val path = id.substringAfter('|')
+            if (space != "courses" && space != "podcasts" || FolderTree.clean(path).isEmpty()) return@mapNotNull null
+            val podcasts = space == "podcasts"
+            val inside = all.filter { isFeed(it) == podcasts && it.folder.isNotBlank() && FolderTree.isIn(it.folder, path) }
+            app.obsi.core.lock.PrivateItem(
+                FolderTree.KIND, id, FolderTree.name(path), "Folders",
+                subtitle = listOf(if (podcasts) "Podcasts" else "Courses", FolderTree.label(0, inside.size, if (podcasts) "podcast" else "course", if (podcasts) "podcasts" else "courses")).joinToString(" · "),
+                children = inside.map(::item), opens = false,
+            )
+        }
+        return items + folders
+    }
 
     /** This app's answer when another Obsi app searches. */
     private fun hitFor(h: app.obsilearn.data.Hit, kind: String) = app.obsi.core.share.SharedHit(

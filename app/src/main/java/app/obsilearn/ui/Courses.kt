@@ -53,6 +53,17 @@ import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VerticalAlignTop
 import app.obsi.core.data.Omni
+import app.obsi.core.folder.FolderShelf
+import app.obsi.core.folder.FolderTree
+import app.obsi.core.folder.FolderView
+import app.obsi.core.lock.PrivateLock
+import app.obsi.core.lock.PrivateMarks
+import app.obsi.core.ui.FolderHeader
+import app.obsi.core.ui.FolderOptionsSheet
+import app.obsi.core.ui.FolderRow
+import app.obsi.core.ui.NewFolderSheet
+import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.MoreHoriz
 import app.obsi.core.ui.BackRow
 import app.obsi.core.ui.SortChip
 import app.obsi.core.ui.SortChoice
@@ -130,6 +141,12 @@ class CourseListState internal constructor(folderState: MutableState<String>) {
     var showFinished by mutableStateOf(false)
     var showHidden by mutableStateOf(false)
     var sheetFor by mutableStateOf<String?>(null)
+    /** The folder whose options are open. */
+    var folderFor by mutableStateOf<String?>(null)
+    /** Where a new folder goes, while its name is asked for. */
+    var newFolderIn by mutableStateOf<String?>(null)
+    /** The folders of courses, as they are now: the same folder system as every Obsi app. */
+    internal var folders: FolderView = FolderView("courses", emptyList(), emptySet(), emptyList(), emptyList())
 
     internal var courses: List<Course> = emptyList()
     internal var hidden: List<Course> = emptyList()
@@ -141,7 +158,7 @@ class CourseListState internal constructor(folderState: MutableState<String>) {
 
     /** Back goes up a folder first. */
     val canGoBack: Boolean get() = folder.isNotEmpty()
-    fun back() { folder = CourseLists.parent(folder) }
+    fun back() { folder = FolderTree.parent(folder) }
 }
 
 /** The courses page's state, with each course's progress worked out once per change, not on every frame. */
@@ -152,7 +169,11 @@ fun rememberCourseListState(app: ObsiLearnApp, courses: List<Course>, byId: Map<
     val learn by app.learn.state.collectAsState()
     val data by app.courses.state.collectAsState()
     val scanning by app.courses.scanning.collectAsState()
-    val hidden = remember(data) { data.courses.filter { it.hidden && !isPodcast(app, it) } }.notPrivate("course") { it.id }
+    val marks by PrivateMarks.hidden.collectAsState()
+    val hidden = remember(data, marks) { data.courses.filter { it.hidden && !isPodcast(app, it) && !app.inPrivateFolder(it) } }.notPrivate("course") { it.id }
+    val records by FolderShelf.all.collectAsState()
+    val unlocked by PrivateLock.unlocked.collectAsState()
+    state.folders = remember(data, courses, records, marks, unlocked) { app.folderView(false, data.courses, courses.map { it.id }, records, marks, unlocked) }
     state.progress = remember(courses, hidden, byId) { (courses + hidden).associate { it.id to progressOf(it, byId) } }
     state.courses = courses
     state.hidden = hidden
@@ -160,9 +181,9 @@ fun rememberCourseListState(app: ObsiLearnApp, courses: List<Course>, byId: Map<
     state.flipped = learn.courseSortFlipped
     state.data = data
     state.scanning = scanning
-    // The folder you were in lost its last course: go up to one that still has some.
-    LaunchedEffect(courses, state.folder) {
-        while (state.folder.isNotEmpty() && CourseLists.under(courses, state.folder).isEmpty()) state.folder = CourseLists.parent(state.folder)
+    // The folder you were in is gone (deleted, made private, or moved on another phone): up to one still there.
+    LaunchedEffect(state.folders, state.folder) {
+        while (state.folder.isNotEmpty() && !state.folders.has(state.folder)) state.folder = FolderTree.parent(state.folder)
     }
     return state
 }
@@ -170,7 +191,27 @@ fun rememberCourseListState(app: ObsiLearnApp, courses: List<Course>, byId: Map<
 /** The sheet of the course held down on the courses page. Lines with Undo go to Home's snackbar. */
 @Composable
 fun CourseListSheets(ui: CourseListState) {
+    val app = LocalApp.current
+    val learn by app.learn.state.collectAsState()
     ui.sheetFor?.let { id -> CourseSheet(id, onDismiss = { ui.sheetFor = null }, onNotice = { t, undo -> if (undo != null) CourseNotice.post(t, undo) }) }
+    ui.folderFor?.let { path ->
+        FolderOptionsSheet(
+            space = app.courseFolders, view = ui.folders, path = path, onDismiss = { ui.folderFor = null },
+            onOpen = if (FolderTree.same(ui.folder, path)) null else ({ ui.folder = path }),
+            onNewInside = { ui.newFolderIn = path },
+            onMoved = { from, to -> FolderTree.moved(ui.folder, from, to)?.let { ui.folder = it } },
+            onDeleted = { name, undo ->
+                FolderTree.moved(ui.folder, path, FolderTree.parent(path))?.let { ui.folder = it }
+                CourseNotice.post("Deleted $name", undo)
+            },
+            sort = if (learn.courseSort == CourseLists.TITLE) "az" else "",
+        )
+    }
+    ui.newFolderIn?.let { inside ->
+        NewFolderSheet(inside, onDismiss = { ui.newFolderIn = null }) { name ->
+            if (app.courseFolders.create(inside, name).isNotEmpty()) ui.folder = inside
+        }
+    }
 }
 
 /** The courses on Home: the folders and courses where you are, sorted your way, finished ones last. */
@@ -191,11 +232,26 @@ fun LazyListScope.coursesSection(
     }
     val searching = query.isNotBlank()
     val here = if (searching) "" else ui.folder
+    val fv = ui.folders
     val (folders, inHere) = if (searching) emptyList<String>() to courses.filter { c -> Omni.fuzzy(c.title, query.trim()) != null || c.lessons.any { it.title.contains(query.trim(), true) } }
-    else CourseLists.at(courses, here)
+    else {
+        val ids = fv.itemsIn(here).toHashSet()
+        fv.children(here, if (ui.sort == CourseLists.TITLE) "az" else "") to courses.filter { it.id in ids }
+    }
+    val byCourse = courses.associateBy { it.id }
+    /** How far you are through every course in a folder and below it. */
+    fun percentIn(f: String): Int {
+        val under = fv.itemsUnder(f).mapNotNull { byCourse[it] }
+        val total = under.sumOf { p(it).total }
+        return if (total == 0) 0 else under.sumOf { p(it).done } * 100 / total
+    }
 
     if (here.isNotEmpty()) item("courses-folder") {
-        BackRow(CourseLists.name(here), { ui.back() }, CourseLists.under(courses, here).size.let { if (it == 1) "1 course" else "$it courses" })
+        val spelled = fv.spell(here)
+        FolderHeader(
+            "Courses", spelled, fv.label(spelled, "course", "courses"), onBack = { ui.back() }, onGo = { ui.folder = it },
+            trailing = { IconButton(onClick = { ui.folderFor = spelled }) { Icon(Icons.Rounded.MoreHoriz, "Folder options") } },
+        )
     }
     item("courses-label") {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = if (here.isEmpty()) 18.dp else 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -208,6 +264,7 @@ fun LazyListScope.coursesSection(
                 CourseLists.sorts.map { (id, label) -> SortChoice(id, label) }, ui.sort, !ui.flipped,
                 { s, down -> app.learn.update { it.copy(courseSort = s, courseSortFlipped = !down) } },
             )
+            if (!searching && courses.isNotEmpty()) IconButton(onClick = { ui.newFolderIn = here }) { Icon(Icons.Rounded.CreateNewFolder, "New folder") }
             IconButton(onClick = onManage) { Icon(Icons.Rounded.Tune, "Sources, transcripts and vault notes") }
         }
     }
@@ -222,11 +279,17 @@ fun LazyListScope.coursesSection(
     }
     if (searching && inHere.isEmpty() && courses.isNotEmpty()) item("courses-none") { Quiet("No course matches \"$query\".") }
 
-    items(folders, key = { "folder-$it" }) { f ->
-        val under = CourseLists.under(courses, f)
-        val done = under.sumOf { p(it).done }
-        val total = under.sumOf { p(it).total }
-        FolderCard(CourseLists.name(f), under.size, if (total == 0) 0f else done.toFloat() / total) { ui.folder = f }
+    items(folders, key = { "folder-" + it.lowercase() }) { f ->
+        val pc = percentIn(f)
+        FolderRow(
+            FolderTree.name(f), fv.label(f, "course", "courses") + if (pc > 0) " · $pc% done" else "",
+            fv.coverIds(f).mapNotNull { id -> byCourse[id]?.let { app.coverModel(it) } },
+            onClick = { ui.folder = f }, onLongClick = { ui.folderFor = f },
+            thumb = Modifier.size(56.dp),
+        )
+    }
+    if (!searching && here.isNotEmpty() && folders.isEmpty() && inHere.isEmpty()) item("courses-folder-empty") {
+        EmptyState(Icons.Rounded.Folder, "This folder is empty", "Hold a course and tap Move to a folder.")
     }
     val list = sorted(inHere)
     val open = list.filter { !p(it).finished }
@@ -263,25 +326,6 @@ private fun FoldRow(title: String, count: Int, open: Boolean, onToggle: () -> Un
     ) {
         Text("$title · $count", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (open) "Fold" else "Unfold", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-/** A folder of courses as a list row: how many inside, and a ring with how far you are through them. */
-@Composable
-private fun FolderCard(name: String, count: Int, fraction: Float, onOpen: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(start = 20.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(56.dp).clip(RoundedCornerShape(Radius.thumb)).background(scheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Folder, null, tint = scheme.onSurfaceVariant)
-        }
-        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-            Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(if (count == 1) "1 course" else "$count courses", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-        }
-        ValueRing("${(fraction * 100).toInt()}", fraction, size = 36.dp, label = "${(fraction * 100).toInt()}% done")
     }
 }
 

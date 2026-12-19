@@ -13,6 +13,10 @@ import app.obsi.core.*
 import app.obsi.core.data.*
 import app.obsi.core.obsidian.*
 import app.obsi.core.ui.*
+import app.obsi.core.folder.FolderShelf
+import app.obsi.core.folder.FolderTree
+import app.obsi.core.lock.PrivateLock
+import app.obsi.core.lock.PrivateMarks
 import app.obsi.core.update.*
 import app.obsi.core.link.*
 import app.obsi.core.share.*
@@ -151,8 +155,20 @@ fun HomeScreen(
     var addInitial by remember { mutableStateOf<String?>(null) }
     val courseData by app.courses.state.collectAsState()
     // Podcasts have their own tab, so the Courses tab leaves them out.
-    val courseList = remember(courseData) { app.courses.courses.filter { !isPodcast(app, it) } }.notPrivate("course") { it.id }
-    val shows = remember(courseData) { podcastShows(app) }.notPrivate("course") { it.course.id }
+    // What sits in a private folder shows only in Settings › Private too.
+    val privateMarks by PrivateMarks.hidden.collectAsState()
+    val courseList = remember(courseData, privateMarks) { app.courses.courses.filter { !isPodcast(app, it) && !app.inPrivateFolder(it) } }.notPrivate("course") { it.id }
+    val shows = remember(courseData, privateMarks) { podcastShows(app).filterNot { app.inPrivateFolder(it.course) } }.notPrivate("course") { it.course.id }
+    // Podcasts sit in folders like courses do: the folder you are in, and the sheets it opens.
+    val folderRecords by FolderShelf.all.collectAsState()
+    val unlockedNow by PrivateLock.unlocked.collectAsState()
+    val podcastFolders = remember(courseData, shows, folderRecords, privateMarks, unlockedNow) {
+        app.folderView(true, courseData.courses, shows.map { it.course.id }, folderRecords, privateMarks, unlockedNow)
+    }
+    var podFolder by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var podFolderFor by remember { mutableStateOf<String?>(null) }
+    var podNewFolderIn by remember { mutableStateOf<String?>(null) }
+    var showFor by remember { mutableStateOf<String?>(null) }
     var openShow by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var addPodcastOpen by remember { mutableStateOf(false) }
     val byId = remember(videos) { videos.associateBy { it.meta.id } }
@@ -211,10 +227,11 @@ fun HomeScreen(
     // The courses page: its folders, sort, and the sheet of a course held down.
     val courseUi = rememberCourseListState(app, courseList, byId)
     OnChanged(tab) { query = ""; page = null }
-    androidx.activity.compose.BackHandler(enabled = query.isNotEmpty() || page != null || openPlaylist != null || (showPodcasts && openShow != null) || (showLibrary && courseUi.canGoBack)) {
+    androidx.activity.compose.BackHandler(enabled = query.isNotEmpty() || page != null || openPlaylist != null || (showPodcasts && (openShow != null || podFolder.isNotEmpty())) || (showLibrary && courseUi.canGoBack)) {
         when {
             query.isNotEmpty() -> query = ""
             showPodcasts && openShow != null -> openShow = null
+            showPodcasts && podFolder.isNotEmpty() -> podFolder = FolderTree.parent(podFolder)
             openPlaylist != null -> openPlaylist = null
             page != null -> page = null
             else -> courseUi.back()
@@ -387,6 +404,8 @@ fun HomeScreen(
                 onCheck = { app.refreshFeeds(force = true) },
                 checking = scanningSources,
                 learn = learnNow,
+                folders = podcastFolders, folder = podFolder, onFolder = { podFolder = it },
+                onFolderHold = { podFolderFor = it }, onNewFolder = { podNewFolderIn = it }, onShowHold = { showFor = it },
             )
 
             if (showQueue) queueTab(
@@ -467,6 +486,29 @@ fun HomeScreen(
         if (addOpen) AddSourceSheet(onDismiss = { addOpen = false })
 
         CourseListSheets(courseUi)
+        // A show's sheet and the podcast folders' sheets: the same ones courses have.
+        showFor?.let { id -> CourseSheet(id, onDismiss = { showFor = null }, onNotice = { t, undo -> if (undo != null) CourseNotice.post(t, undo) }) }
+        podFolderFor?.let { path ->
+            FolderOptionsSheet(
+                space = app.podcastFolders, view = podcastFolders, path = path, onDismiss = { podFolderFor = null },
+                onOpen = if (FolderTree.same(podFolder, path)) null else ({ openShow = null; podFolder = path }),
+                onNewInside = { podNewFolderIn = path },
+                onMoved = { from, to -> FolderTree.moved(podFolder, from, to)?.let { podFolder = it } },
+                onDeleted = { name, undo ->
+                    FolderTree.moved(podFolder, path, FolderTree.parent(path))?.let { podFolder = it }
+                    CourseNotice.post("Deleted $name", undo)
+                },
+            )
+        }
+        podNewFolderIn?.let { inside ->
+            NewFolderSheet(inside, onDismiss = { podNewFolderIn = null }) { name ->
+                if (app.podcastFolders.create(inside, name).isNotEmpty()) podFolder = inside
+            }
+        }
+        // The folder you were in is gone (deleted, made private, or moved on another phone): up to one still there.
+        LaunchedEffect(podcastFolders, podFolder) {
+            while (podFolder.isNotEmpty() && !podcastFolders.has(podFolder)) podFolder = FolderTree.parent(podFolder)
+        }
         // A course hidden, moved, renamed or marked from its sheet or its page: one line here, with Undo.
         LaunchedEffect(Unit) {
             CourseNotice.pending.collect { n ->

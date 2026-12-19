@@ -63,6 +63,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.obsi.core.data.HttpWords
 import app.obsi.core.ui.BackRow
+import app.obsi.core.folder.FolderTree
+import app.obsi.core.folder.FolderView
+import app.obsi.core.ui.FolderHeader
+import app.obsi.core.ui.FolderRow
+import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.MoreHoriz
 import app.obsi.core.ui.CountBadge
 import app.obsi.core.ui.GroupLabel
 import app.obsi.core.ui.Radius
@@ -126,6 +132,7 @@ object PodcastView {
  * The Podcasts tab: new episodes from every show first, then the shows. A show opens to all its episodes.
  * An episode opens in the player with its transcript, to highlight what was said.
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 fun LazyListScope.podcastsTab(
     shows: List<Show>,
     byId: Map<String, SavedVideo>,
@@ -146,8 +153,17 @@ fun LazyListScope.podcastsTab(
     checking: Set<String> = emptySet(),
     /** ObsiLearn's settings now: how each show is sorted and filtered. */
     learn: app.obsilearn.data.LearnSettings = app.obsilearn.data.LearnSettings(),
+    /** The folders of shows, the same folder system as every Obsi app, and the one you are in. */
+    folders: FolderView? = null,
+    folder: String = "",
+    onFolder: (String) -> Unit = {},
+    /** Hold a folder for its options; ask for a new folder in [folder]. */
+    onFolderHold: (String) -> Unit = {},
+    onNewFolder: (String) -> Unit = {},
+    /** Hold a show: rename, move to a folder, offline, make private. */
+    onShowHold: (String) -> Unit = {},
 ) {
-    if (shows.isEmpty()) {
+    if (shows.isEmpty() && folders?.paths.isNullOrEmpty()) {
         item("pod-empty") {
             app.obsi.core.ui.EmptyState(
                 Icons.Rounded.Podcasts, "No podcasts yet",
@@ -184,21 +200,50 @@ fun LazyListScope.podcastsTab(
         .filter { (s, e) -> isNew(e, s, byId) }
         .sortedByDescending { it.second.published }
         .take(8)
-    if (latest.isNotEmpty()) {
+    val here = folders?.spell(folder).orEmpty()
+    if (latest.isNotEmpty() && here.isEmpty()) {
         item("pod-new-head") {
             GroupLabel("New episodes", Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
         }
         items(latest, key = { "pn" + it.second.id }) { (s, e) -> EpisodeRow(e, s, byId[e.id], showName = true, onMore = { onMore(e.id) }) { onPlay(e.id) } }
     }
-    item("pod-shows-head") {
-        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 16.dp)) {
-            GroupLabel(if (shows.any { it.source.id in checking }) "Shows \u00b7 looking for new episodes" else "Shows", trailing = "Add", onTrailing = onAdd)
+    if (here.isNotEmpty() && folders != null) item("pod-folder-head") {
+        FolderHeader(
+            "Podcasts", here, folders.label(here, "podcast", "podcasts"), onBack = { onFolder(FolderTree.parent(here)) }, onGo = onFolder,
+            trailing = { IconButton(onClick = { onFolderHold(here) }) { Icon(Icons.Rounded.MoreHoriz, "Folder options") } },
+        )
+    } else item("pod-shows-head") {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                GroupLabel(if (shows.any { it.source.id in checking }) "Shows \u00b7 looking for new episodes" else "Shows", trailing = "Add", onTrailing = onAdd)
+            }
+            if (folders != null) IconButton(onClick = { onNewFolder(here) }) { Icon(Icons.Rounded.CreateNewFolder, "New folder") }
         }
     }
-    items(shows, key = { "ps" + it.course.id }) { s ->
+    val byShow = shows.associateBy { it.course.id }
+    val kids = folders?.children(here).orEmpty()
+    items(kids, key = { "pf" + it.lowercase() }) { f ->
+        FolderRow(
+            FolderTree.name(f), folders!!.label(f, "podcast", "podcasts"),
+            folders.coverIds(f).mapNotNull { id -> byShow[id]?.course?.cover?.takeIf { it.isNotBlank() } },
+            onClick = { onFolder(f) }, onLongClick = { onFolderHold(f) },
+            thumb = Modifier.size(56.dp),
+        )
+    }
+    val inHere = if (folders == null) shows else folders.itemsIn(here).toHashSet().let { ids -> shows.filter { it.course.id in ids } }
+    if (folders != null && here.isNotEmpty() && kids.isEmpty() && inHere.isEmpty()) item("pod-folder-empty") {
+        app.obsi.core.ui.EmptyState(Icons.Rounded.Podcasts, "This folder is empty", "Hold a show and tap Move to a folder.")
+    }
+    items(inHere, key = { "ps" + it.course.id }) { s ->
         val new = s.episodes.count { isNew(it, s, byId) }
+        val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
         Row(
-            Modifier.fillMaxWidth().clickable { onOpenShow(s.course.id) }.padding(horizontal = 20.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth()
+                .combinedClickable(
+                    onClick = { onOpenShow(s.course.id) },
+                    onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onShowHold(s.course.id) },
+                )
+                .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Cover(s.course.cover, 56)
