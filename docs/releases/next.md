@@ -1,0 +1,7 @@
+- Each tab, folder and See all page on Home keeps its own scroll place. Going back finds the list where you left it, not at the top.
+- Coming back to a lesson (from one of its files, or its course) shows the transcript at once, with the player folded or pinned as you left it.
+- A course page no longer blinks its transcript marks in again when you come back to it.
+- A library folder with a loose file in its root (a readme, a cover picture) is read again. Before, the whole source failed.
+- A quick double tap on Settings, a settings page or a source no longer opens the same screen twice, so Back works the first time.
+- Searching courses on Home forgives skipped letters, like every other search.
+- Holding a file in the Files tab buzzes, like holding a lesson.
