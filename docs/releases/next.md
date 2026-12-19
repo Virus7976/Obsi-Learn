@@ -43,3 +43,10 @@
 - WebDAV passwords with letters like é or ü now work, and the WebDAV setup warns "This sends your password without encryption." when the address is http:// and a password is typed.
 - Android's own backup now keeps your library, highlights, settings, courses and review (not offline lessons, caches or sealed keys), so a new phone restores them.
 - "Mark done" now says "Mark as done".
+- When transcribing several lessons on the phone, the next lesson waits for the charger, or for more than 30% battery with battery saver off. The notification has "Run now anyway". One lesson on its own never waits.
+- The playing place is saved to its own small file. The whole library is no longer rewritten every 45 seconds.
+- Time for Stats is counted from play to pause, not every 15 seconds. Widgets don't wake every hour, and Context and Find the source don't wake the phone every hour.
+- Lighter on the battery: the pull-to-refresh character and the loading pulse only move while needed.
+- Unreadable files are never saved over. Transcripts are written whole or not at all. Backups say what was left out, and can be copied to a folder you pick each week.
+- Settings › Keep the screen on now says "lesson", not "video".
+- The app no longer checks for updates when started in the background.
