@@ -1,0 +1,1 @@
+- Shared parts from the Obsi core: fixes and polish that came with the other apps.
