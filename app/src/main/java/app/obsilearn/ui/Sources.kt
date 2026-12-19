@@ -1,5 +1,6 @@
 package app.obsilearn.ui
 
+import app.obsi.core.ui.SearchField
 import app.obsi.core.ui.DrawerMenu
 import app.obsi.core.ui.MenuItem
 import app.obsi.core.ui.Caption
@@ -417,7 +418,7 @@ private fun DrivePicker(busy: Boolean, keep: (() -> Unit)? = null, onOff: () -> 
     if (list == null) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
     else if (list.isEmpty()) Caption("No folders in here.")
     else {
-        if (list.size > 6) app.obsi.core.ui.SearchField(filter, { filter = it }, "Find a folder")
+        if (list.size > 6) SearchField(filter, { filter = it }, "Find a folder")
         val shown = if (filter.isBlank()) list.sortedWith(compareBy(Layout.natural) { it.name })
         else list.mapNotNull { f -> Omni.fuzzy(f.name, filter.trim())?.let { f to it.score } }.sortedByDescending { it.second }.map { it.first }
         if (shown.isEmpty()) Caption("No folder here matches.")
