@@ -1,1 +1,3 @@
 - Shared parts from the Obsi core: fixes and polish that came with the other apps.
+- Long PDFs open at once instead of measuring every page first.
+- First run: same new buttons and vault-folder fix as the other apps. The permissions step asks only for what is needed to start.
