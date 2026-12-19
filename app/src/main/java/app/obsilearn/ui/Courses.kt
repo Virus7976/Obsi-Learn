@@ -60,6 +60,16 @@ import app.obsi.core.lock.PrivateLock
 import app.obsi.core.lock.PrivateMarks
 import app.obsi.core.ui.FolderHeader
 import app.obsi.core.ui.ObsiSnackbar
+import app.obsi.core.ui.BulkActions
+import app.obsi.core.ui.BulkRules
+import app.obsi.core.ui.BulkWords
+import app.obsi.core.ui.PickItem
+import app.obsi.core.ui.QuickPick
+import app.obsi.core.ui.SelectAction
+import app.obsi.core.ui.SelectBar
+import app.obsi.core.ui.undoNotice
+import app.obsi.core.data.WATCH_LATER
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import app.obsi.core.ui.QueueAddedHost
 import app.obsi.core.ui.FolderOptionsSheet
 import app.obsi.core.ui.FolderRow
@@ -439,6 +449,21 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
         notice(doneWords(list.size, done), undo)
     }
     fun togglePick(id: String) { picked = if (id in pickedSet) picked - id else picked + id }
+    // The many-picked bar: what it is waiting on (a playlist, a tag, a category, or a yes to Remove).
+    var addingToList by remember { mutableStateOf<List<String>?>(null) }
+    var tagging by remember { mutableStateOf<List<String>?>(null) }
+    var categorizing by remember { mutableStateOf<List<String>?>(null) }
+    var removing by remember { mutableStateOf<List<String>?>(null) }
+    // Every bulk action says what it did in the one-line notice, with Undo.
+    fun bulkNotice(said: String, undo: () -> Unit) = scope.undoNotice(snackbar, said, undo)
+    /** Changes each picked lesson in the library with [step]; Undo puts back what each one was. */
+    fun editPicked(ids: List<String>, said: (Int) -> String, step: (SavedVideo) -> SavedVideo) {
+        val before = ids.mapNotNull { app.library.get(it) }.associateBy { it.meta.id }
+        val changing = before.values.filter { step(it) != it }.map { it.meta.id }
+        if (changing.isEmpty()) return
+        changing.forEach { id -> app.library.edit(id, step) }
+        bulkNotice(said(changing.size)) { changing.forEach { id -> before[id]?.let { old -> app.library.edit(id) { old } } } }
+    }
 
     BackHandler(enabled = selecting || searchOpen) {
         if (selecting) picked = emptyList() else { searchOpen = false; query = "" }
@@ -453,22 +478,8 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
 
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        if (selecting) Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { picked = emptyList() }) { Icon(Icons.Rounded.Close, "Stop selecting") }
-            Text("${picked.size} selected", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            IconButton(onClick = { markDone(picked, true); picked = emptyList() }) { Icon(Icons.Rounded.CheckCircle, "Mark as done") }
-            IconButton(onClick = { markDone(picked, false); picked = emptyList() }) { Icon(Icons.Rounded.RadioButtonUnchecked, "Mark not done") }
-            IconButton(onClick = { app.offline.saveAll(picked, audioOnly = false); say("Saving ${picked.size} for offline."); picked = emptyList() }) { Icon(Icons.Rounded.Download, "Save offline") }
-            Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
-                DrawerMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    MenuRow("Select up to here", Icons.Rounded.VerticalAlignTop) { menu = false; picked = CourseLists.upTo(course.lessons, pickedSet).toList() }
-                    MenuRow("Select all", Icons.Rounded.SelectAll) { menu = false; picked = ids }
-                    MenuRow("Make transcripts", Icons.Rounded.Subtitles) { menu = false; app.transcriber.start(picked); picked = emptyList() }
-                    if (picked.size == 1) MenuRow("Note, tags, queue", Icons.Rounded.Sell) { menu = false; lessonSheet = picked.first(); picked = emptyList() }
-                }
-            }
-        } else Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        // While picking, the bar slides down over this row (see SelectBar below).
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
             Text(course.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (course.lessons.size > 8) IconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) query = "" }) { Icon(Icons.Rounded.Search, "Find a lesson") }
@@ -570,7 +581,105 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
             }
         }
     }
+        // Picking lessons: the same bar as in every Obsi app. Done and Queue on top, the rest of a lesson's menu in ⋮.
+        SelectBar(
+            picking = selecting, count = picked.size, onCancel = { picked = emptyList() },
+            actions = run {
+                val inLib = picked.mapNotNull { byId[it] }
+                val later = app.playlists.get(WATCH_LATER)?.videoIds.orEmpty().toSet()
+                BulkActions(
+                    done = { markDone(picked, true); picked = emptyList() },
+                    playNext = { app.queue.playNext(BulkRules.inPickedOrder(picked)); picked = emptyList() },
+                    addToQueue = { app.queue.addToEnd(BulkRules.inPickedOrder(picked)); picked = emptyList() },
+                    move = if (inLib.isNotEmpty()) ({ addingToList = inLib.map { it.meta.id } }) else null,
+                    moveLabel = "Add to a playlist", moveIcon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                    later = if (inLib.any { it.meta.id !in later }) ({
+                        val add = inLib.map { it.meta.id }.filter { it !in later }
+                        app.playlists.watchLater()
+                        add.forEach { app.playlists.addVideo(WATCH_LATER, it) }
+                        bulkNotice(BulkWords.later(add.size, "Watch later")) { add.forEach { app.playlists.removeVideo(WATCH_LATER, it) } }
+                        picked = emptyList()
+                    }) else null,
+                    notDone = if (BulkRules.offerOff(inLib) { it.done }) ({ markDone(picked, false); picked = emptyList() }) else null,
+                    pin = if (BulkRules.offerOn(inLib) { it.pinned }) ({ editPicked(picked, BulkWords::pinned) { it.copy(pinned = true) }; picked = emptyList() }) else null,
+                    unpin = if (BulkRules.offerOff(inLib) { it.pinned }) ({ editPicked(picked, BulkWords::unpinned) { it.copy(pinned = false) }; picked = emptyList() }) else null,
+                    tag = if (inLib.isNotEmpty()) ({ tagging = picked }) else null,
+                    category = if (inLib.isNotEmpty()) ({ categorizing = picked }) else null,
+                    download = if (picked.any { it !in saved }) ({
+                        val add = picked.filter { it !in saved }
+                        app.offline.saveAll(add, audioOnly = false)
+                        bulkNotice(BulkWords.downloading(add.size)) { add.forEach { app.offline.remove(it) } }
+                        picked = emptyList()
+                    }) else null,
+                    removeDownload = if (picked.any { it in saved }) ({
+                        val gone = picked.filter { it in saved }
+                        gone.forEach { app.offline.remove(it) }
+                        bulkNotice(BulkWords.downloadsRemoved(gone.size)) { app.offline.saveAll(gone, audioOnly = false) }
+                        picked = emptyList()
+                    }) else null,
+                    removeDownloadLabel = "Remove offline copy",
+                    extra = listOfNotNull(
+                        SelectAction(Icons.Rounded.VerticalAlignTop, "Select up to here") { picked = CourseLists.upTo(course.lessons, pickedSet).toList() },
+                        SelectAction(Icons.Rounded.Subtitles, "Make transcripts") { app.transcriber.start(picked); picked = emptyList() },
+                        if (picked.size == 1) SelectAction(Icons.Rounded.Sell, "Note, tags, queue") { lessonSheet = picked.first(); picked = emptyList() } else null,
+                    ),
+                    selectAll = { picked = ids },
+                    remove = if (inLib.isNotEmpty()) ({ removing = inLib.map { it.meta.id }; picked = emptyList() }) else null,
+                    removeLabel = "Remove from ObsiLearn",
+                ).toSelectActions()
+            },
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 8.dp)) { ObsiSnackbar(it) }
+    }
+    addingToList?.let { list ->
+        val lists = remember(list) { app.playlists.all.value.filter { !it.folder && it.id != WATCH_LATER } }
+        QuickPick(
+            if (list.size == 1) "Add to a playlist" else "Add ${list.size} to a playlist", lists.map { PickItem(it.id, it.title) }, null,
+            onPick = { p ->
+                addingToList = null
+                val target = lists.firstOrNull { it.id == p.id } ?: app.playlists.create(p.title.trim())
+                val add = list.filter { it !in target.videoIds }
+                if (add.isNotEmpty()) {
+                    app.playlists.addVideos(target.id, add)
+                    bulkNotice(if (add.size == 1) "Added to ${target.title}" else "Added ${add.size} to ${target.title}") { add.forEach { app.playlists.removeVideo(target.id, it) } }
+                }
+            },
+            onDismiss = { addingToList = null },
+            placeholder = "Find or name a playlist", allowTyped = true, typedTitle = { "New playlist \"$it\"" },
+        )
+    }
+    tagging?.let { list ->
+        val known = remember(videos) { videos.flatMap { it.tags }.distinctBy { it.lowercase() }.sortedBy { it.lowercase() } }
+        QuickPick(
+            if (list.size == 1) "Add a tag" else "Add a tag to ${list.size}", known.map { PickItem(it, "#$it") }, null,
+            onPick = { p ->
+                val t = p.id.trim().removePrefix("#").replace(' ', '-')
+                tagging = null
+                if (t.isNotEmpty()) editPicked(list, { n -> BulkWords.tagged(n, t) }) { v -> if (v.tags.any { it.equals(t, true) }) v else v.copy(tags = v.tags + t) }
+            },
+            onDismiss = { tagging = null },
+            placeholder = "Find or type a tag", allowTyped = true, typedTitle = { "New tag #$it" },
+        )
+    }
+    categorizing?.let { list ->
+        val known = remember(videos) { videos.map { it.category }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }.sortedBy { it.lowercase() } }
+        QuickPick(
+            if (list.size == 1) "Set the category" else "Set the category of ${list.size}", known.map { PickItem(it, it) }, null,
+            onPick = { p -> val c = p.id.trim(); categorizing = null; editPicked(list, { n -> BulkWords.category(n, c) }) { it.copy(category = c) } },
+            onDismiss = { categorizing = null },
+            placeholder = "Find or type a category", allowTyped = true, typedTitle = { "New category \"$it\"" },
+        )
+    }
+    // Remove asks first, like a single lesson's Remove: highlights and saved audio leave the phone.
+    removing?.let { list ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text(if (list.size == 1) "Remove this lesson?" else "Remove ${list.size} lessons?") },
+            text = { Text("Their highlights and saved audio are removed from this phone. Your Obsidian notes stay.") },
+            confirmButton = { TextButton(onClick = { removing = null; list.forEach { app.removeVideo(it) } }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text("Keep") } },
+        )
     }
     if (sheet) CourseSheet(course.id, onDismiss = { sheet = false }, onNotice = { t, u -> notice(t, u) }, onHidden = onBack)
     lessonSheet?.let { id -> VideoActionsSheet(id, onDismiss = { lessonSheet = null }) }
