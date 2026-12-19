@@ -224,7 +224,8 @@ class Offline(private val context: Context, private val store: CourseStore) {
     /** Reads the transcripts that saved lessons are missing, in the background. Needs the network once. */
     fun fillTranscripts(ids: Collection<String> = _saved.value.keys) {
         if (ids.isEmpty()) return
-        scope.launch { ids.forEach { id -> runCatching { keepTranscript?.invoke(id) } } }
+        // At a cold start the courses are still being read: their subtitle files are found once they are.
+        scope.launch { store.awaitLoaded(); ids.forEach { id -> runCatching { keepTranscript?.invoke(id) } } }
     }
 
     fun cancel(id: String) { jobs.remove(id)?.cancel(); _progress.update { it - id } }

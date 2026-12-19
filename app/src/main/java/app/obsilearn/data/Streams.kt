@@ -27,6 +27,8 @@ class LessonStreams(
     /** Looked up off the main thread: a Google Drive lesson asks Google for a token first. */
     override fun candidates(id: String): Flow<Streams> = flow {
         offline().localStreams(id)?.let { emit(it) }
+        // A lesson resumed at a cold start (the media button, a widget) waits for the courses to be read.
+        store.awaitLoaded()
         val (course, _, lesson) = store.find(id) ?: return@flow
         if (lesson.media.isBlank()) return@flow
         val (url, headers) = store.playable(course.sourceId, lesson.media)

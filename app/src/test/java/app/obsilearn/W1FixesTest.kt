@@ -45,7 +45,7 @@ class W1FixesTest {
         val h = Highlight(id = "h", startSec = 400.0, endSec = 410.0, text = "some words", w0 = 400, w1 = 410)
         val s = AppSettings(highlightFormat = "> {text} [{time}]({link})", highlightSyntax = "plain")
         val md = NoteBuilder.highlightEntry(SavedVideo(meta = file, highlights = listOf(h)), h, s)
-        assertTrue(md, md.contains("[40% in](obsilearn://file/f1?t=400)"))
+        assertTrue(md, md.contains("[40% in ↗](obsilearn://file/f1?t=400)"))
         assertFalse(md, md.contains("6:40"))
         val lessonMd = NoteBuilder.highlightEntry(SavedVideo(meta = lesson, highlights = listOf(h)), h, s)
         assertTrue(lessonMd, lessonMd.contains("[6:40](obsilearn://lesson/l1?t=400)"))

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    What Android's own backup keeps: your library with its highlights, notes and places, your settings,
+    courses, review cards and lists. Only the files named here go: offline/ lessons, transcripts, the text
+    index, speech models, covers and caches are left out (they come back by themselves, and the backup has a
+    25 MB limit). ai.json is left out: it is sealed with a key that never leaves this phone. Source passwords
+    inside courses.json are sealed the same way, so a restored phone asks for them again. sync/ and the
+    obsi-core preferences (this phone's sync id) are left out, so a restored phone syncs as a new phone.
+-->
+<full-backup-content>
+    <include domain="file" path="library.json" />
+    <include domain="file" path="settings.json" />
+    <include domain="file" path="learn.json" />
+    <include domain="file" path="courses.json" />
+    <include domain="file" path="review.json" />
+    <include domain="file" path="playlists.json" />
+    <include domain="file" path="rounds.json" />
+    <include domain="file" path="doc-places.json" />
+    <include domain="file" path="vocabulary.json" />
+    <include domain="file" path="activity.json" />
+    <include domain="file" path="weekly.json" />
+    <include domain="file" path="private-lock.json" />
+    <include domain="sharedpref" path="." />
+    <exclude domain="sharedpref" path="obsi-core.xml" />
+</full-backup-content>

@@ -456,7 +456,7 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
         if (selecting) Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { picked = emptyList() }) { Icon(Icons.Rounded.Close, "Stop selecting") }
             Text("${picked.size} selected", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            IconButton(onClick = { markDone(picked, true); picked = emptyList() }) { Icon(Icons.Rounded.CheckCircle, "Mark done") }
+            IconButton(onClick = { markDone(picked, true); picked = emptyList() }) { Icon(Icons.Rounded.CheckCircle, "Mark as done") }
             IconButton(onClick = { markDone(picked, false); picked = emptyList() }) { Icon(Icons.Rounded.RadioButtonUnchecked, "Mark not done") }
             IconButton(onClick = { app.offline.saveAll(picked, audioOnly = false); say("Saving ${picked.size} for offline."); picked = emptyList() }) { Icon(Icons.Rounded.Download, "Save offline") }
             Box {

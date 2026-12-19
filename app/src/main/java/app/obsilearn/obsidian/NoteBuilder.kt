@@ -34,8 +34,25 @@ object NoteBuilder : NoteShape<SavedVideo> {
     /** The colour is a coloured circle right after the opening marks, then the text. */
     fun styled(h: app.obsi.core.data.Highlight, settings: AppSettings): String = NoteKit.styled(h, settings)
 
-    fun highlightEntry(video: SavedVideo, h: app.obsi.core.data.Highlight, settings: AppSettings): String =
-        NoteKit.entry(h, video.highlights, settings, place(video, h.startSec), placeLink(video, h.startSec))
+    /**
+     * A lesson's highlight has its time under it: > [25:34](link). A file's highlight names its place on an
+     * arrow link, the way ObsiRead writes one: > ==words== [40% in ↗](link). A place like "40% in" is not a
+     * time, so Clips reads it from the arrow link and keeps the link, the place and your note.
+     */
+    fun highlightEntry(video: SavedVideo, h: app.obsi.core.data.Highlight, settings: AppSettings): String {
+        val place = place(video, h.startSec)
+        val link = placeLink(video, h.startSec)
+        if (!video.meta.isFile) return NoteKit.entry(h, video.highlights, settings, place, link)
+        val format = fileFormat(settings.highlightFormat)
+        // A format of your own with no arrow link stays as you wrote it.
+        if ("[↗]({link})" !in format) return NoteKit.entry(h, video.highlights, settings, place, link)
+        return NoteKit.entry(h, video.highlights, settings.copy(highlightFormat = format), place, link, chapter = place)
+    }
+
+    /** [format] with its "[{time}]({link})" made an arrow link on the quote's own line. Unchanged when it has none. */
+    fun fileFormat(format: String): String = format
+        .replace(Regex("""\r?\n> ?\[\{time\}\]\(\{link\}\)"""), " [↗]({link})")
+        .replace("[{time}]({link})", "[↗]({link})")
 
     override fun itemId(item: SavedVideo) = item.meta.id
     override fun highlightsOf(item: SavedVideo) = item.highlights

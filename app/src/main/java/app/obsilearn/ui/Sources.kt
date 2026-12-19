@@ -255,7 +255,7 @@ fun AddSourceSheet(onDismiss: () -> Unit, editing: Source? = null) {
                     add(Source(newId("gdrive"), "gdrive", e?.name ?: name, id, addedAt = System.currentTimeMillis()))
                 }
                 "webdav" -> LoginForm(
-                    busy, "Address", "https://nas.local:5006/Courses", userHint = "User name", editing = e,
+                    busy, "Address", "https://nas.local:5006/Courses", userHint = "User name", editing = e, warnPlain = true,
                 ) { a, u, p, n -> add(Source(newId("webdav"), "webdav", n ?: nameOf(a), a.trim(), u.trim(), p, System.currentTimeMillis())) }
                 "smb" -> LoginForm(
                     busy, "Share", "192.168.1.20/Courses", userHint = "User name (blank for guest)", editing = e,
@@ -312,6 +312,8 @@ private fun LoginForm(
     secretHint: String? = "Password",
     /** A source being changed: its details fill the form, and a name field shows. */
     editing: Source? = null,
+    /** Says so when a password would go to a plain http:// address. */
+    warnPlain: Boolean = false,
     onAdd: (address: String, user: String, secret: String, name: String?) -> Unit,
 ) {
     var address by remember { mutableStateOf(editing?.uri.orEmpty()) }
@@ -332,6 +334,9 @@ private fun LoginForm(
             }
         },
     )
+    if (warnPlain && secret.isNotEmpty() && address.trim().startsWith("http://", ignoreCase = true)) {
+        NoticeCard("This sends your password without encryption.", tone = NoticeTone.Warning)
+    }
     // A password typed on another phone, or before a restore, is locked to that phone: it must be typed again.
     if (editing != null && secretHint != null && editing.secret.isEmpty() && (editing.user.isNotEmpty() || editing.kind == "hub")) {
         NoticeCard("Type the ${secretHint.lowercase()} again. Passwords stay on the phone they were typed on, so a backup does not bring them back.", tone = NoticeTone.Info)

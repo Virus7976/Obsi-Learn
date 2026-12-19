@@ -132,19 +132,26 @@ fun AppRoot(app: ObsiLearnApp, incomingLink: String?, onLinkConsumed: () -> Unit
                     if (id != null) { if (stack.last() != Screen.Setup(id)) stack.add(Screen.Setup(id)); SetupNav.requests.value = null }
                 }
             }
+            /** Opens a lesson, or its file. */
+            fun openVideoNow(id: String) {
+                val l = app.courses.find(id)?.third
+                val fileMeta = app.library.get(id)?.meta?.takeIf { it.isFile }
+                when {
+                    fileMeta != null -> openFile(ctx, app, fileMeta.parent, fileMeta.file, fileMeta.title, fileMeta.ext)
+                    l == null -> toast("That lesson is not in your courses any more.")
+                    l.media.isBlank() -> if (l.page.isNotBlank()) openFile(ctx, app, id, l.page, l.title, "html")
+                        else openFile(ctx, app, id, l.resources.firstOrNull()?.uri.orEmpty(), l.title, l.resources.firstOrNull()?.ext.orEmpty())
+                    app.library.get(id) != null -> pushReader(id)
+                    else -> toast("That lesson is still being added. Try again in a moment.")
+                }
+            }
             val nav = remember {
                 Nav(
                     openVideo = { id ->
-                        val l = app.courses.find(id)?.third
-                        val fileMeta = app.library.get(id)?.meta?.takeIf { it.isFile }
-                        when {
-                            fileMeta != null -> openFile(ctx, app, fileMeta.parent, fileMeta.file, fileMeta.title, fileMeta.ext)
-                            l == null -> toast("That lesson is not in your courses any more.")
-                            l.media.isBlank() -> if (l.page.isNotBlank()) openFile(ctx, app, id, l.page, l.title, "html")
-                                else openFile(ctx, app, id, l.resources.firstOrNull()?.uri.orEmpty(), l.title, l.resources.firstOrNull()?.ext.orEmpty())
-                            app.library.get(id) != null -> pushReader(id)
-                            else -> toast("That lesson is still being added. Try again in a moment.")
-                        }
+                        // At a cold start (a link from Obsidian or another app) the courses are still being read:
+                        // wait for them, so a lesson you have is never called "not in your courses".
+                        if (app.courses.loaded.value && app.library.loaded.value) openVideoNow(id)
+                        else scope.launch { app.courses.awaitLoaded(); app.library.awaitLoaded(); openVideoNow(id) }
                     },
                     openCourse = { id -> pushCourse(id) },
                     openCourseOf = { id -> app.courses.find(id)?.first?.let { pushCourse(it.id) } },

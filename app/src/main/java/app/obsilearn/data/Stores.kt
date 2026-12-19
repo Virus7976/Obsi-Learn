@@ -15,6 +15,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -25,26 +26,69 @@ import java.io.File
 
 class Library(private val context: Context) :
     JsonFileStore<List<SavedVideo>>(File(context.filesDir, "library.json")) {
-    private val _state = MutableStateFlow(readOrNull().orEmpty())
+    /**
+     * Empty at first, then filled once the file is read off the main thread, so a big library never holds
+     * up the app's start. Every change waits for the read, so an empty list can never be written over it.
+     */
+    private val _state = MutableStateFlow<List<SavedVideo>>(emptyList())
     val videos: StateFlow<List<SavedVideo>> = _state.asStateFlow()
+
+    private val _loaded = MutableStateFlow(false)
+    /** True once the library file has been read. A link to a lesson waits for it. */
+    val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
+    private val loadLatch = java.util.concurrent.CountDownLatch(1)
+
+    /** Held for every change, so sync's merge and a highlight made at the same moment never undo each other. */
+    private val lock = Any()
+
+    init {
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                readOrNull()?.let { _state.value = it }
+            } finally {
+                _loaded.value = true
+                loadLatch.countDown()
+            }
+        }
+    }
+
+    /** Waits until the file has been read. Blocks: every change calls it before it changes anything. */
+    private fun waitRead() { loadLatch.await() }
+
+    /** Waits until the file has been read, without blocking a thread. */
+    suspend fun awaitLoaded() { _loaded.first { it } }
+
+    /** The whole list, once the file has been read. Waits for it: call off the main thread only. */
+    fun loadedVideos(): List<SavedVideo> { waitRead(); return _state.value }
 
     override fun encode(value: List<SavedVideo>) = storeJson.encodeToString(ListSerializer(SavedVideo.serializer()), value)
     override fun decode(text: String) = storeJson.decodeFromString(ListSerializer(SavedVideo.serializer()), text)
 
     fun get(id: String): SavedVideo? = _state.value.firstOrNull { it.meta.id == id }
 
-    /** Puts in the whole list at once (another device's changes). */
-    fun replaceAll(list: List<SavedVideo>) {
-        _state.value = list
-        persist(list)
+    /** One change to the list, written once, under the lock. */
+    private inline fun change(block: (List<SavedVideo>) -> List<SavedVideo>) {
+        waitRead()
+        synchronized(lock) {
+            _state.value = block(_state.value)
+            persist(_state.value)
+        }
     }
 
-    fun upsert(video: SavedVideo) {
-        _state.update { list ->
-            val without = list.filterNot { it.meta.id == video.meta.id }
-            listOf(video.copy(updatedAt = System.currentTimeMillis())) + without
-        }
-        persist(_state.value)
+    /**
+     * Puts in another device's list. Each lesson is joined with the copy here ([mergeIncoming]), so a
+     * highlight made here while sync was reading the vault is kept, not overwritten.
+     */
+    fun replaceAll(list: List<SavedVideo>) = syncEdit { list }
+
+    /** Sync's change, made on the list as it is at this moment, each lesson joined with the copy here. */
+    fun syncEdit(step: (List<SavedVideo>) -> List<SavedVideo>) = change { now -> mergeIncoming(now, step(now)) }
+
+    fun upsert(video: SavedVideo) = change { list ->
+        val now = System.currentTimeMillis()
+        val old = list.firstOrNull { it.meta.id == video.meta.id }
+        val without = list.filterNot { it.meta.id == video.meta.id }
+        listOf(withGoneMarks(old, video, now).copy(updatedAt = now)) + without
     }
 
     /**
@@ -52,50 +96,63 @@ class Library(private val context: Context) :
      * Highlights, progress and notes stay. A lesson that left its course stays too, so nothing you made is lost.
      */
     fun sync(metas: List<VideoMeta>) {
-        val byId = _state.value.associateBy { it.meta.id }
-        var changed = false
-        val now = System.currentTimeMillis()
-        val next = ArrayList<SavedVideo>(maxOf(byId.size, metas.size))
-        val seen = HashSet<String>()
-        for (m in metas) {
-            seen += m.id
-            val old = byId[m.id]
-            if (old == null) { changed = true; next += SavedVideo(meta = m, addedAt = now) }
-            else {
-                val meta = m.copy(durationSec = maxOf(m.durationSec, old.meta.durationSec), published = m.published.ifBlank { old.meta.published })
-                if (meta != old.meta) changed = true
-                next += old.copy(meta = meta)
+        waitRead()
+        synchronized(lock) {
+            val list = _state.value
+            val byId = list.associateBy { it.meta.id }
+            var changed = false
+            val now = System.currentTimeMillis()
+            val next = ArrayList<SavedVideo>(maxOf(byId.size, metas.size))
+            val seen = HashSet<String>()
+            for (m in metas) {
+                seen += m.id
+                val old = byId[m.id]
+                if (old == null) { changed = true; next += SavedVideo(meta = m, addedAt = now) }
+                else {
+                    val meta = m.copy(durationSec = maxOf(m.durationSec, old.meta.durationSec), published = m.published.ifBlank { old.meta.published })
+                    if (meta != old.meta) changed = true
+                    next += old.copy(meta = meta)
+                }
             }
+            list.forEach { if (it.meta.id !in seen) next += it }
+            if (!changed) return
+            _state.value = next
+            persist(next)
         }
-        _state.value.forEach { if (it.meta.id !in seen) next += it }
-        if (!changed) return
-        _state.value = next
-        persist(next)
     }
 
     /** Change one video in place without moving it to the top. */
-    fun edit(id: String, block: (SavedVideo) -> SavedVideo) {
-        _state.update { list -> list.map { if (it.meta.id == id) stamped(it, block(it)) else it } }
-        persist(_state.value)
+    fun edit(id: String, block: (SavedVideo) -> SavedVideo) = change { list ->
+        val now = System.currentTimeMillis()
+        list.map { if (it.meta.id == id) stamped(it, block(it), now) else it }
     }
 
     /** Change many videos in place, with one write. */
     fun editAll(ids: Set<String>, block: (SavedVideo) -> SavedVideo) {
         if (ids.isEmpty()) return
-        _state.update { list -> list.map { if (it.meta.id in ids) stamped(it, block(it)) else it } }
-        persist(_state.value)
+        change { list ->
+            val now = System.currentTimeMillis()
+            list.map { if (it.meta.id in ids) stamped(it, block(it), now) else it }
+        }
     }
 
     /** Many videos, each changed its own way, with one write. Ids not in [changes] stay as they are. */
     fun editEach(changes: Map<String, (SavedVideo) -> SavedVideo>) {
         if (changes.isEmpty()) return
-        _state.update { list -> list.map { v -> changes[v.meta.id]?.let { stamped(v, it(v)) } ?: v } }
-        persist(_state.value)
+        change { list ->
+            val now = System.currentTimeMillis()
+            list.map { v -> changes[v.meta.id]?.let { stamped(v, it(v), now) } ?: v }
+        }
     }
 
-    /** Done or not done changed and the edit gave no time: it changed now. The newer change wins between phones. */
-    private fun stamped(old: SavedVideo, new: SavedVideo): SavedVideo =
-        if (old.done != new.done && old.doneChangedAt == new.doneChangedAt) new.copy(doneChangedAt = System.currentTimeMillis()) else new
+    /**
+     * Done or not done changed and the edit gave no time: it changed now. The newer change wins between phones.
+     * A highlight that went gets a removal mark, so it does not come back from another phone.
+     */
+    private fun stamped(old: SavedVideo, new: SavedVideo, now: Long): SavedVideo {
+        val marked = withGoneMarks(old, new, now)
+        return if (old.done != marked.done && old.doneChangedAt == marked.doneChangedAt) marked.copy(doneChangedAt = now) else marked
+    }
 
     /** True when a transcript is kept for [id]. Only looks at the file, so it costs nothing on the main thread. */
     fun hasTranscript(id: String): Boolean = transcriptStamp(id) > 0L
@@ -105,8 +162,7 @@ class Library(private val context: Context) :
     /** Many at once, with one write. */
     fun removeAll(ids: Set<String>) {
         if (ids.isEmpty()) return
-        _state.update { list -> list.filterNot { it.meta.id in ids } }
-        persist(_state.value)
+        change { list -> list.filterNot { it.meta.id in ids } }
         ids.forEach { File(transcriptDir(), "$it.json").delete() }
     }
 

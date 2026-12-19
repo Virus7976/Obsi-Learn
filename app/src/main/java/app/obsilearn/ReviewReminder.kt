@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import app.obsi.core.ReviewReminders
+import kotlinx.coroutines.launch
 
 /** The daily Review nudge (Settings > Review). The work is shared by every Obsi app, in obsi-core. */
 object ReviewReminder {
@@ -24,6 +25,11 @@ class ReviewReceiver : BroadcastReceiver() {
             ReviewReminder.schedule(app, s.reviewReminder, s.reviewHour)
             return
         }
-        if (s.reviewReminder) ReviewReminder.post(app)
+        if (!s.reviewReminder) return
+        // The alarm can start the app cold: the library is read off the main thread first, so the count is right.
+        val done = goAsync()
+        app.appScope.launch {
+            try { app.library.awaitLoaded(); ReviewReminder.post(app) } finally { done.finish() }
+        }
     }
 }

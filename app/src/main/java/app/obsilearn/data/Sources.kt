@@ -10,7 +10,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -191,8 +193,34 @@ object SourceErrors {
 
 /** Your sources and the courses found in them. Scanning a source again keeps your progress, by lesson id. */
 class CourseStore(private val context: Context) : JsonFileStore<CourseData>(File(context.filesDir, "courses.json")) {
-    private val _state = MutableStateFlow(readOrNull() ?: CourseData())
+    /**
+     * Empty at first, then filled once the file is read off the main thread, so many courses never hold up
+     * the app's start. Every change waits for the read, so an empty list can never be written over the file.
+     */
+    private val _state = MutableStateFlow(CourseData())
     val state: StateFlow<CourseData> = _state.asStateFlow()
+
+    private val _loaded = MutableStateFlow(false)
+    /** True once the courses file has been read. A link to a lesson waits for it. */
+    val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
+    private val loadLatch = java.util.concurrent.CountDownLatch(1)
+
+    init {
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                readOrNull()?.let { _state.value = it }
+            } finally {
+                _loaded.value = true
+                loadLatch.countDown()
+            }
+        }
+    }
+
+    /** Waits until the file has been read. Blocks: every change calls it before it changes anything. */
+    fun waitRead() { loadLatch.await() }
+
+    /** Waits until the file has been read, without blocking a thread. */
+    suspend fun awaitLoaded() { _loaded.first { it } }
 
     private val _scanning = MutableStateFlow<Set<String>>(emptySet())
     /** Source ids being read right now. */
@@ -238,6 +266,7 @@ class CourseStore(private val context: Context) : JsonFileStore<CourseData>(File
     }
 
     fun addSource(s: Source) {
+        waitRead()
         _state.update { it.copy(sources = it.sources.filterNot { o -> o.id == s.id } + s) }
         persist(_state.value)
     }
@@ -249,6 +278,7 @@ class CourseStore(private val context: Context) : JsonFileStore<CourseData>(File
     var onCoursesRemoved: ((List<Course>) -> Unit)? = null
 
     fun removeSource(id: String) {
+        waitRead()
         val removed = _state.value.courses.filter { it.sourceId == id }
         if (removed.isNotEmpty()) onCoursesRemoved?.invoke(removed)
         val gone = removed.flatMapTo(HashSet()) { c -> c.lessons.map { it.id } }
@@ -258,6 +288,7 @@ class CourseStore(private val context: Context) : JsonFileStore<CourseData>(File
     }
 
     fun editCourse(id: String, block: (Course) -> Course) {
+        waitRead()
         _state.update { d -> d.copy(courses = d.courses.map { if (it.id == id) block(it) else it }) }
         persist(_state.value)
     }
@@ -265,12 +296,14 @@ class CourseStore(private val context: Context) : JsonFileStore<CourseData>(File
     /** Many courses changed at once, with one write. */
     fun editCourses(ids: Set<String>, block: (Course) -> Course) {
         if (ids.isEmpty()) return
+        waitRead()
         _state.update { d -> d.copy(courses = d.courses.map { if (it.id in ids) block(it) else it }) }
         persist(_state.value)
     }
 
     /** Gives a course your own name. It stays through every read of the source. */
     fun rename(id: String, title: String) {
+        waitRead()
         val c = course(id) ?: return
         val t = title.trim().ifBlank { return }
         _state.update { d ->
@@ -283,12 +316,14 @@ class CourseStore(private val context: Context) : JsonFileStore<CourseData>(File
     }
 
     fun editSource(id: String, block: (Source) -> Source) {
+        waitRead()
         _state.update { d -> d.copy(sources = d.sources.map { if (it.id == id) block(it) else it }) }
         persist(_state.value)
     }
 
     /** Reads the source again. Courses keep their hidden flag and order. Returns how many courses it found. */
     suspend fun scan(sourceId: String): Int = withContext(Dispatchers.IO) {
+        waitRead()
         val s = source(sourceId) ?: return@withContext 0
         _scanning.update { it + sourceId }
         _found.update { it - sourceId }
@@ -318,6 +353,7 @@ class CourseStore(private val context: Context) : JsonFileStore<CourseData>(File
 
     /** Puts what a read found in place of the source's courses. Courses keep their hidden flag and order. */
     private fun put(sourceId: String, found: List<Course>) {
+        waitRead()
         _state.update { d ->
             val old = d.courses.associateBy { it.id }
             val kept = d.courses.filter { it.sourceId != sourceId }
@@ -448,7 +484,7 @@ class CourseStore(private val context: Context) : JsonFileStore<CourseData>(File
         val s = source(sourceId) ?: return uri to emptyMap()
         return when (s.kind) {
             "hub" -> Hub.url(s, uri) to emptyMap()
-            "webdav" -> uri to (if (s.user.isNotBlank()) mapOf("Authorization" to Credentials.basic(s.user, s.secret)) else emptyMap())
+            "webdav" -> uri to (if (s.user.isNotBlank()) mapOf("Authorization" to Credentials.basic(s.user, s.secret, Charsets.UTF_8)) else emptyMap())
             // A Google token lasts an hour. Each play asks for one, and Google hands back the same one while it is good.
             "gdrive" -> Drive.url(uri) to mapOf("Authorization" to "Bearer " + Drive.token(context))
             else -> uri to emptyMap()
@@ -497,7 +533,7 @@ object WebDav {
             val req = Request.Builder().url(url)
                 .method("PROPFIND", body.toRequestBody("application/xml; charset=utf-8".toMediaType()))
                 .header("Depth", "1")
-                .apply { if (s.user.isNotBlank()) header("Authorization", Credentials.basic(s.user, s.secret)) }
+                .apply { if (s.user.isNotBlank()) header("Authorization", Credentials.basic(s.user, s.secret, Charsets.UTF_8)) }
                 .build()
             val xml = http.newCall(req).execute().use { r ->
                 if (r.code == 401) throw SourceException("The server did not take that user name and password.")

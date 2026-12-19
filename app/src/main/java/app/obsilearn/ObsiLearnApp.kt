@@ -232,7 +232,14 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
         }
         app.obsi.core.source.SourceFinder.start(this, library.videos)
         // Highlights, places and review, the same on every device, through files in the vault.
-        app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection("library", app.obsilearn.data.SavedVideo.serializer(), { it.meta.id }, { library.videos.value }, { library.replaceAll(it) }, library.videos))
+        // Sync waits for the library file to be read, so an empty list is never taken for "everything removed".
+        // A lesson changed on two phones is joined, not replaced: highlights from both stay, the newer place wins.
+        app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection(
+            "library", app.obsilearn.data.SavedVideo.serializer(), { it.meta.id }, { library.loadedVideos() }, { library.replaceAll(it) }, library.videos,
+            edit = { step -> library.syncEdit(step) },
+            combine = { newer, older -> app.obsilearn.data.combineLessons(newer, older) },
+            quiet = { app.obsilearn.data.quietForSync(it) },
+        ))
         app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection("review", app.obsi.core.data.ReviewCard.serializer(), { it.id }, { reviews.cards.value.values.toList() }, { reviews.replaceAll(it) }, reviews.cards))
         app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection("playlists", app.obsi.core.data.Playlist.serializer(), { it.id }, { playlists.all.value }, { playlists.replaceAll(it) }, playlists.all))
         app.obsi.core.share.DeviceSync.start(this)
@@ -502,6 +509,8 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
     @OptIn(kotlinx.coroutines.FlowPreview::class)
     private fun watchProgressNotes() {
         appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            // Courses and library are read off the main thread at start: wait, so nothing is written from an empty list.
+            courses.awaitLoaded(); library.awaitLoaded()
             runCatching { moveOldNotesOnce() }
             // What Obsidian or another phone changed while the app was closed comes in before the first write,
             // also when the app starts with no screen (the player, a widget, a save in the background).
@@ -822,6 +831,8 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
 
     /** Adds a video link or file as a lesson in "Links", and returns the lesson id. */
     suspend fun addLink(link: String): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        // A link shared in at a cold start: the links you have must be read first, or this one would replace them.
+        courses.awaitLoaded()
         val sid = "links"
         val kept = keepLink(link.trim())
         val s = courses.source(sid)
@@ -863,6 +874,8 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
 
     /** Reads again, in the background and four at a time, each source that is stale and reachable. Errors show on Sources. */
     fun refreshStale() {
+        // At a cold start the sources are still being read: look once they are.
+        if (!courses.loaded.value) { appScope.launch { courses.awaitLoaded(); refreshStale() }; return }
         val now = System.currentTimeMillis()
         val net = runCatching { SourceErrors.network?.invoke() }.getOrNull()
         val stale = app.obsilearn.data.SourceRules.stale(courses.state.value.sources, { s -> maxOf(courses.lastRead(s.id), quietlyRead[s.id] ?: 0L) }, now, net)
@@ -1067,7 +1080,8 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
     // ---------- Settings › Private ----------
 
     /** Lessons and files without those of private courses: for widgets, other Obsi apps, review. */
-    private fun shownLessons() = library.videos.value.withoutPrivateLessons(this)
+    /** For other apps, widgets and the media button: waits for the library file at a cold start, so none of them sees an empty library. */
+    private fun shownLessons() = library.loadedVideos().withoutPrivateLessons(this)
 
     override fun privateItems(): List<app.obsi.core.lock.PrivateItem> {
         val all = courses.state.value.courses

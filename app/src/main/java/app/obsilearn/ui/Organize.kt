@@ -251,7 +251,7 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Vid
                     onDismiss()
                     if (v.meta.isFile) openFile(ctx, app, v.meta.parent, v.meta.file, v.meta.title, v.meta.ext) else nav.openVideo(videoId)
                 }
-                ActionTile(Icons.Rounded.CheckCircle, if (v.done) "Done" else "Mark done", v.done, Modifier.weight(1f)) {
+                ActionTile(Icons.Rounded.CheckCircle, if (v.done) "Done" else "Mark as done", v.done, Modifier.weight(1f)) {
                     app.setDone(videoId, !v.done)
                 }
                 if (v.meta.isFile && v.meta.parent.isNotBlank()) ActionTile(Icons.Rounded.School, "Lesson", false, Modifier.weight(1f)) {
