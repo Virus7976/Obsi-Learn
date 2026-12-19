@@ -30,3 +30,9 @@
 - Linking a vault offers "Save N items with highlights but no note", and turns on Save by itself for new users.
 - Highlights from your other device through sync are written by that device only.
 - Lessons of private courses are no longer sent to the AI service or Find the source, and their notes get nothing new.
+- Times in notes and links are always written with plain digits, even when the phone is set to Arabic, Persian or Bengali.
+- Search ignores accents and apostrophes: "cafe" finds "Café", "dont" finds "don’t". This works for lessons, courses, files, playlists, tags, highlights and notes.
+- Search also finds a highlight by what AI wrote about it, and ranks whole-word matches first.
+- Picking the vault folder now checks it is an Obsidian vault. If it is not, it says so and offers Pick again or Use anyway.
+- The vault step of the first-run guide tells people without Obsidian that their highlights stay in the app and can be shared or exported, with a Get Obsidian link.
+- Importing clipper settings no longer freezes the screen while the file is read.
