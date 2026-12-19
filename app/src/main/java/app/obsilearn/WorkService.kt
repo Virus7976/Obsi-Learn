@@ -1,5 +1,7 @@
 package app.obsilearn
 
+import app.obsi.core.notify.NoticeIds
+import app.obsi.core.notify.ObsiNotify
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -54,24 +56,25 @@ class WorkService : Service() {
     }
 
     private fun goForeground(n: Int) {
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Saving and transcripts", NotificationManager.IMPORTANCE_LOW))
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val note: Notification = NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.stat_sys_download)
+        // The same "Background work" channel and look as every other job notice (core ObsiNotify). It made its own
+        // channel with the same id before, which renamed the channel back and forth.
+        ObsiNotify.ensure(this, CHANNEL.id, CHANNEL.label, CHANNEL.importance, CHANNEL.about)
+        val note: Notification = ObsiNotify.builder(this, CHANNEL.id)
             .setContentTitle(if (n == 1) "Working on 1 lesson" else "Working on $n lessons")
             .setContentText("Saving for offline, or making transcripts.")
             .setOngoing(true)
+            .setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setProgress(0, 0, true)
-            .setContentIntent(open)
             .build()
         val type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
         runCatching { ServiceCompat.startForeground(this, ID, note, type) }.onFailure { stopSelf() }
     }
 
     companion object {
-        private const val CHANNEL = "work"
-        private const val ID = 7301
+        private val CHANNEL = ObsiNotify.Channel.Work
+        /** Its own slot: it shared 7301 with the Review nudge, and stopping took the nudge down too. */
+        private const val ID = NoticeIds.LEARN_WORK
         private const val EXTRA_COUNT = "count"
         /** How long the count must stay at 0 before the service stops: work that ends and starts again does not flap it. */
         private const val STOP_AFTER_MS = 3_000L
