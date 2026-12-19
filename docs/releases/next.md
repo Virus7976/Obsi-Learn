@@ -23,3 +23,10 @@
 - A downloaded lesson plays without keeping the Wi-Fi awake.
 - On phones that support it, sound with no picture is played by the audio chip while the processor sleeps.
 - Paused for ten minutes with the app closed, the player lets go and the notification goes away. Play from the app, a widget, headphones or the media card carries on at the same second.
+- A note written on Windows is updated in place: no second block of properties, no duplicate note, line ends kept.
+- Saving never makes "Title 1.md" for a lesson that already has a note; a moved or renamed note is still found, and a gone one asks "Note not found. Save again?" once.
+- File names work for every title, and # ^ [ ] | no longer break links.
+- A note change is never lost: it waits and is written when the app opens, when you pick the vault again, or after the next save; one quiet line in Settings › Vaults shows what waits.
+- Linking a vault offers "Save N items with highlights but no note", and turns on Save by itself for new users.
+- Highlights from your other device through sync are written by that device only.
+- Lessons of private courses are no longer sent to the AI service or Find the source, and their notes get nothing new.
