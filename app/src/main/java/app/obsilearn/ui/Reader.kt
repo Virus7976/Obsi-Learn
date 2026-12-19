@@ -1,4 +1,6 @@
 package app.obsilearn.ui
+import app.obsi.core.ui.TimeChip
+import app.obsi.core.time.TimeClient
 import app.obsi.core.ui.HighlightNoteBar
 import app.obsi.core.ui.ColourPicker
 import app.obsi.core.ui.TagIdeasRow
@@ -587,9 +589,9 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
             // when ObsiTime is not on the phone.
             if (!immersive && !collapsed) {
                 val courseName = remember(videoId) { app.courses.find(videoId)?.first?.title.orEmpty() }
-                app.obsi.core.ui.TimeChip(
+                TimeChip(
                     Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    suggest = if (playing) app.obsi.core.time.TimeClient.suggestion("Learning", courseName.ifBlank { video.meta.title }, null) else null,
+                    suggest = if (playing) TimeClient.suggestion("Learning", courseName.ifBlank { video.meta.title }, null) else null,
                 )
             }
 
