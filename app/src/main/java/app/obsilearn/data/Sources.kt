@@ -101,6 +101,9 @@ object SourceErrors {
     /** Asks the phone about its network. Set by the app; null in tests, and then nothing is assumed. */
     @Volatile var network: (() -> Net)? = null
 
+    /** A folder on the phone the app may no longer read. Sources has "Pick the folder again" for it. */
+    const val LOST_FOLDER = "ObsiLearn lost access to this folder. In Sources, hold it and tap Pick the folder again."
+
     const val AWAY = "You're away from the server. Save lessons for offline first."
     const val NO_INTERNET = "No internet. Save lessons for offline first."
 
@@ -144,6 +147,8 @@ object SourceErrors {
         // Google sign-in: say what happened, not a status number.
         chain.firstNotNullOfOrNull { it as? com.google.android.gms.common.api.ApiException }?.let { return drive(it.statusCode) }
         val text = chain.mapNotNull { it.message }.joinToString(" ").lowercase()
+        // The phone took back the right to read a picked folder (a restore, cleared data, the folder moved).
+        if (chain.any { it is SecurityException } && (source == null || onPhone(source))) return LOST_FOLDER
         return when {
             chain.any { it is java.net.UnknownHostException } -> "That address was not found. Check it for typing mistakes."
             chain.any { it is java.net.ConnectException } -> "Nothing answered at that address. Check the address and port, and that the phone is on the same Wi-Fi as the server."
@@ -171,10 +176,12 @@ object SourceErrors {
     /** A web server's answer code, in words: the same words as every Obsi app. */
     fun http(code: Int, who: String = "The server"): String = app.obsi.core.data.HttpWords.say(code, who)
 
+    /** Google sign-in cannot work in this copy of the app (Google's code 10). */
+    const val DRIVE_OFF = "Google sign-in does not work in this version of ObsiLearn. Use the Drive app instead: make the course folder available offline, then add it here as a folder on this phone."
+
     /** Google's sign-in status, in words. */
     fun drive(status: Int): String = when (status) {
-        10 -> "Google Drive sign-in is not set up for this copy of ObsiLearn yet. That is one step for the app's maker (a sign-in key in Google Cloud). " +
-            "Until then: in the Google Drive app, make the course folder available offline, then add it here as a folder on this phone."
+        10 -> DRIVE_OFF
         7 -> "No internet. Connect, then try again."
         12501, 16 -> "Sign-in was closed before it finished. Try again and pick your account."
         8, 13 -> "Google had a problem. Try again in a minute."

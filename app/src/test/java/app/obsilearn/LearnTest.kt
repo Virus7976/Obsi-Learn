@@ -229,5 +229,7 @@ class SourceErrorsTest {
     @Test fun errorsAreSaidInPlainWords() {
         assertTrue(app.obsilearn.data.SourceErrors.say(java.net.ConnectException("failed")).startsWith("Nothing answered"))
         assertTrue(app.obsilearn.data.SourceErrors.say(java.io.IOException("x", javax.net.ssl.SSLHandshakeException("Trust anchor for certification path not found."))).contains("not trusted"))
+        // A picked folder the phone no longer lets the app read says so, with what to do.
+        assertEquals(app.obsilearn.data.SourceErrors.LOST_FOLDER, app.obsilearn.data.SourceErrors.say(java.io.IOException("x", SecurityException("Permission Denial"))))
     }
 }

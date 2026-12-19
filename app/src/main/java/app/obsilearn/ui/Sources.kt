@@ -2,9 +2,24 @@ package app.obsilearn.ui
 
 import app.obsi.core.ui.DrawerMenu
 import app.obsi.core.ui.MenuItem
+import app.obsi.core.ui.Caption
+import app.obsi.core.ui.ConfirmStep
+import app.obsi.core.ui.EmptyState
+import app.obsi.core.ui.GroupCard
+import app.obsi.core.ui.ListRow
+import app.obsi.core.ui.NoticeCard
+import app.obsi.core.ui.NoticeTone
+import app.obsi.core.ui.ObsiField
+import app.obsi.core.ui.PillButton
+import app.obsi.core.ui.PillTone
+import app.obsi.core.ui.RoundIconButton
+import app.obsi.core.ui.RowAction
+import app.obsi.core.ui.SheetHeader
+import app.obsi.core.ui.SmoothSheet
+import app.obsi.core.ui.Space
+import androidx.compose.foundation.combinedClickable
 import app.obsi.core.data.Omni
 import app.obsi.core.data.readWhen
-import app.obsi.core.data.HttpWords
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -51,18 +66,11 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.foundation.layout.Box
 import app.obsilearn.data.SourceRules
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -93,7 +101,7 @@ private data class Kind(val id: String, val title: String, val about: String, va
 
 private val kinds = listOf(
     Kind("folder", "Folder on this phone", "Also an SD card, a USB stick, or a cloud app that shows its folders", Icons.Rounded.Folder),
-    Kind("gdrive", "Google Drive", "Sign in with Google and pick a folder", Icons.Rounded.Cloud),
+    Kind("gdrive", "Google Drive", "A folder the Drive app keeps offline", Icons.Rounded.Cloud),
     Kind("webdav", "NAS or cloud (WebDAV)", "Synology, QNAP, Nextcloud, ownCloud, pCloud, Koofr and more", Icons.Rounded.Storage),
     Kind("smb", "Windows or NAS share", "A shared folder on your Wi-Fi (SMB)", Icons.Rounded.Dns),
     Kind("hub", "Imperium PC hub", "The desktop hub on your PC", Icons.Rounded.Computer),
@@ -109,6 +117,7 @@ fun kindName(id: String) = kinds.firstOrNull { it.id == id }?.title ?: id
  * With [editing], the same forms change a source you have: its address, sign-in or name. Its id stays,
  * so its courses keep their progress.
  */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun AddSourceSheet(onDismiss: () -> Unit, editing: Source? = null) {
     val app = LocalApp.current
@@ -220,43 +229,30 @@ fun AddSourceSheet(onDismiss: () -> Unit, editing: Source? = null) {
         return
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    SmoothSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding().padding(horizontal = Space.l).padding(bottom = Space.l),
+            verticalArrangement = Arrangement.spacedBy(Space.m),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (kind != null && !busy && editing == null) IconButton(onClick = { kind = null; error = null }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
-                Text(
-                    if (editing != null) "Edit ${editing.name}" else if (kind == null) "Add a course" else kindName(kind!!),
-                    style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-            }
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
-            if (busy) Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-                Spacer(Modifier.width(12.dp))
-                Text(readingWords(reading?.let { found[it] }))
+            SheetHeader(
+                if (editing != null) "Edit ${editing.name}" else if (kind == null) "Add a course" else kindName(kind!!),
+                onBack = if (kind != null && !busy && editing == null) ({ kind = null; error = null }) else null,
+            )
+            error?.let { NoticeCard(it) }
+            if (busy) GroupCard {
+                ListRow(readingWords(reading?.let { found[it] })) { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp) }
             }
             val e = editing
             when (kind) {
-                null -> kinds.forEach { k ->
-                    Surface(
-                        onClick = { kind = k.id; if (k.id == "folder") folderPicker.launch(null) },
-                        shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(k.icon, null, tint = MaterialTheme.colorScheme.primary)
-                            Spacer(Modifier.width(14.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(k.title, style = MaterialTheme.typography.titleSmall)
-                                Text(k.about, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
+                null -> GroupCard {
+                    kinds.forEach { k ->
+                        ListRow(k.title, k.about, icon = k.icon, onClick = { kind = k.id; if (k.id == "folder") folderPicker.launch(null) })
                     }
                 }
-                "folder" -> if (!busy) TextButton(onClick = { folderPicker.launch(null) }) { Text(if (e != null) "Pick the folder again" else "Pick the folder") }
-                "gdrive" -> DrivePicker(busy, keep = e?.let { { save(it) } }) { id, name -> add(Source(newId("gdrive"), "gdrive", e?.name ?: name, id, addedAt = System.currentTimeMillis())) }
+                "folder" -> if (!busy) PillButton(if (e != null) "Pick the folder again" else "Pick the folder", { folderPicker.launch(null) })
+                "gdrive" -> DriveStep(busy, keep = e?.let { { save(it) } }, onFolder = { kind = "folder"; folderPicker.launch(null) }) { id, name ->
+                    add(Source(newId("gdrive"), "gdrive", e?.name ?: name, id, addedAt = System.currentTimeMillis()))
+                }
                 "webdav" -> LoginForm(
                     busy, "Address", "https://nas.local:5006/Courses", userHint = "User name", editing = e,
                 ) { a, u, p, n -> add(Source(newId("webdav"), "webdav", n ?: nameOf(a), a.trim(), u.trim(), p, System.currentTimeMillis())) }
@@ -275,14 +271,11 @@ fun AddSourceSheet(onDismiss: () -> Unit, editing: Source? = null) {
                 "links" -> {
                     var text by remember { mutableStateOf(e?.uri.orEmpty()) }
                     var name by remember { mutableStateOf(e?.name.orEmpty()) }
-                    OutlinedTextField(name, { name = it }, label = { Text("Course name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(
-                        text, { text = it }, label = { Text("Links, one on each line") }, minLines = 4,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp),
-                    )
-                    Button(onClick = {
+                    ObsiField(name, { name = it }, "Course name")
+                    ObsiField(text, { text = it }, "Links, one on each line", singleLine = false, minLines = 4)
+                    PillButton(if (e != null) "Save" else "Add", {
                         add(Source(newId("links"), "links", name.ifBlank { "Links" }, text.trim(), addedAt = System.currentTimeMillis()))
-                    }, enabled = !busy && text.contains("http")) { Text(if (e != null) "Save" else "Add") }
+                    }, enabled = !busy && text.contains("http"))
                 }
             }
         }
@@ -325,34 +318,50 @@ private fun LoginForm(
     var secret by remember { mutableStateOf(editing?.secret.orEmpty()) }
     var name by remember { mutableStateOf(editing?.name.orEmpty()) }
     var showSecret by remember { mutableStateOf(false) }
-    if (editing != null) OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-    OutlinedTextField(
-        address, { address = it }, label = { Text(addressLabel) }, placeholder = { Text(addressHint) }, singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth(),
-    )
-    if (userHint != null) OutlinedTextField(user, { user = it }, label = { Text(userHint) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-    if (secretHint != null) OutlinedTextField(
-        secret, { secret = it }, label = { Text(secretHint) }, singleLine = true,
+    if (editing != null) ObsiField(name, { name = it }, "Name")
+    ObsiField(address, { address = it }, addressLabel, placeholder = addressHint, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+    if (userHint != null) ObsiField(user, { user = it }, userHint)
+    if (secretHint != null) ObsiField(
+        secret, { secret = it }, secretHint,
         visualTransformation = if (showSecret) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-        trailingIcon = {
+        trailing = {
             IconButton(onClick = { showSecret = !showSecret }) {
                 Icon(if (showSecret) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (showSecret) "Hide" else "Show")
             }
         },
-        modifier = Modifier.fillMaxWidth(),
     )
-    Button(onClick = { onAdd(address, user, secret, name.trim().takeIf { editing != null && it.isNotBlank() }) }, enabled = !busy && address.isNotBlank()) {
-        Text(if (editing != null) "Save" else "Add")
+    // A password typed on another phone, or before a restore, is locked to that phone: it must be typed again.
+    if (editing != null && secretHint != null && editing.secret.isEmpty() && (editing.user.isNotEmpty() || editing.kind == "hub")) {
+        NoticeCard("Type the ${secretHint.lowercase()} again. Passwords stay on the phone they were typed on, so a backup does not bring them back.", tone = NoticeTone.Info)
     }
+    PillButton(if (editing != null) "Save" else "Add", { onAdd(address, user, secret, name.trim().takeIf { editing != null && it.isNotBlank() }) }, enabled = !busy && address.isNotBlank())
+}
+
+/** Google sign-in failed with code 10 in this run: it cannot work in this copy of the app, so it is not offered again. */
+private var driveSignInOff = false
+
+/**
+ * Google Drive. The easy way first: the Drive app's own offline folder, added as a folder on this phone.
+ * Signing in with Google is the second choice, and is hidden once Google says it cannot work in this copy.
+ */
+@Composable
+private fun DriveStep(busy: Boolean, keep: (() -> Unit)?, onFolder: () -> Unit, onPick: (id: String, name: String) -> Unit) {
+    var signIn by remember { mutableStateOf(keep != null && !driveSignInOff) }
+    if (signIn) { DrivePicker(busy, keep, onOff = { driveSignInOff = true; signIn = false }, onPick = onPick); return }
+    NoticeCard("In the Google Drive app, open the course folder's menu and tap Make available offline. Then pick it here as a folder on this phone.", tone = NoticeTone.Info)
+    PillButton("Pick a folder on this phone", onFolder, enabled = !busy)
+    if (driveSignInOff) Caption(SourceErrors.DRIVE_OFF)
+    else PillButton("Sign in with Google", { signIn = true }, enabled = !busy, tone = PillTone.Quiet)
 }
 
 /**
  * Sign in with Google, then walk your Drive folders and pick one. Type to find a folder by a few of its letters.
  * [keep], when given, reads the source's own folder again once you are signed in (for a sign-in that ran out).
+ * [onOff] runs when Google says sign-in cannot work in this copy of the app.
  */
 @Composable
-private fun DrivePicker(busy: Boolean, keep: (() -> Unit)? = null, onPick: (id: String, name: String) -> Unit) {
+private fun DrivePicker(busy: Boolean, keep: (() -> Unit)? = null, onOff: () -> Unit, onPick: (id: String, name: String) -> Unit) {
     val app = LocalApp.current
     val ctx = LocalContext.current
     var token by remember { mutableStateOf<String?>(null) }
@@ -377,7 +386,10 @@ private fun DrivePicker(busy: Boolean, keep: (() -> Unit)? = null, onPick: (id: 
                 val pi = r.pendingIntent
                 if (r.hasResolution() && pi != null) consent.launch(IntentSenderRequest.Builder(pi.intentSender).build()) else token = r.accessToken
             }
-            .addOnFailureListener { e -> error = SourceErrors.say(e) }
+            .addOnFailureListener { e ->
+                // Code 10: sign-in is not set up for this copy. Back to the offline-folder way, with a plain note.
+                if ((e as? com.google.android.gms.common.api.ApiException)?.statusCode == 10) onOff() else error = SourceErrors.say(e)
+            }
     }
     LaunchedEffect(Unit) { signIn() }
     LaunchedEffect(token, path) {
@@ -387,48 +399,38 @@ private fun DrivePicker(busy: Boolean, keep: (() -> Unit)? = null, onPick: (id: 
         folders = runCatching { withContext(Dispatchers.IO) { Drive.children(app.courses.http, t, path.last().first).filter { it.folder } } }
             .onFailure { error = SourceErrors.say(it) }.getOrNull().orEmpty()
     }
-    error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+    error?.let { NoticeCard(it) }
     if (token == null) {
-        Button(onClick = { signIn() }) { Text("Sign in with Google") }
+        PillButton("Sign in with Google", { signIn() })
         return
     }
-    if (keep != null) Button(onClick = keep, enabled = !busy) { Text("Read the same folder again") }
+    if (keep != null) PillButton("Read the same folder again", keep, enabled = !busy, tone = PillTone.Quiet)
     // Each folder on the way is a step back to it.
-    androidx.compose.foundation.lazy.LazyRow(verticalAlignment = Alignment.CenterVertically) {
+    androidx.compose.foundation.lazy.LazyRow(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
         items(path.size) { i ->
-            TextButton(onClick = { path = path.take(i + 1) }, enabled = i < path.size - 1) {
-                Text(path[i].second, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            if (i < path.size - 1) Text("/", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (i < path.size - 1) RowAction(path[i].second, { path = path.take(i + 1) })
+            else Text(path[i].second, Modifier.padding(horizontal = Space.s), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
-    Button(onClick = { onPick(path.last().first, if (path.size == 1) "My Drive" else path.last().second) }, enabled = !busy && path.size > 1) {
-        Text(if (keep != null) "Use this folder instead" else "Use this folder")
-    }
+    PillButton(if (keep != null) "Use this folder instead" else "Use this folder", { onPick(path.last().first, if (path.size == 1) "My Drive" else path.last().second) }, enabled = !busy && path.size > 1)
     val list = folders
     if (list == null) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-    else if (list.isEmpty()) Text("No folders in here.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    else if (list.isEmpty()) Caption("No folders in here.")
     else {
-        if (list.size > 6) OutlinedTextField(
-            filter, { filter = it }, placeholder = { Text("Find a folder") }, singleLine = true,
-            leadingIcon = { Icon(Icons.Rounded.Search, null) }, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.fillMaxWidth(),
-        )
+        if (list.size > 6) app.obsi.core.ui.SearchField(filter, { filter = it }, "Find a folder")
         val shown = if (filter.isBlank()) list.sortedWith(compareBy(Layout.natural) { it.name })
         else list.mapNotNull { f -> Omni.fuzzy(f.name, filter.trim())?.let { f to it.score } }.sortedByDescending { it.second }.map { it.first }
-        if (shown.isEmpty()) Text("No folder here matches.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        shown.forEach { f ->
-            Surface(onClick = { path = path + (f.id to f.name) }, shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Folder, null)
-                    Spacer(Modifier.width(12.dp))
-                    Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
+        if (shown.isEmpty()) Caption("No folder here matches.")
+        else GroupCard {
+            shown.forEach { f -> ListRow(f.name, icon = Icons.Rounded.Folder, onClick = { path = path + (f.id to f.name) }) }
         }
     }
 }
 
-/** Your sources: tap one to set how it is shown; its menu reads it again, changes it, or takes it off. */
+private fun kindIcon(id: String): ImageVector = kinds.firstOrNull { it.id == id }?.icon ?: Icons.Rounded.Folder
+
+/** Your sources: tap one to set how it is shown; hold it, or its menu, to read it again, change it, or take it off. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun SourcesScreen(onBack: () -> Unit) {
     val app = LocalApp.current
@@ -437,59 +439,76 @@ fun SourcesScreen(onBack: () -> Unit) {
     val scanning by app.courses.scanning.collectAsState()
     val errors by app.courses.errors.collectAsState()
     val found by app.courses.found.collectAsState()
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Source?>(null) }
     var removing by remember { mutableStateOf<Source?>(null) }
     fun say(t: String) = android.widget.Toast.makeText(ctx, t, android.widget.Toast.LENGTH_SHORT).show()
-    // Errors stay on the card, so a toast says only what went well.
+    // Errors stay on the row, so a toast says only what went well.
     fun read(s: Source) = app.rescan(s.id) { msg -> if (s.id !in app.courses.errors.value) say(msg) }
+    // A folder on the phone picked again (the phone took the app's access away): same source, same progress.
+    var repick by remember { mutableStateOf<Source?>(null) }
+    val folderAgain = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        val s = repick ?: return@rememberLauncherForActivityResult
+        repick = null
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching { ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        app.courses.editSource(s.id) { it.copy(uri = uri.toString()) }
+        read(s)
+    }
+    fun pickAgain(s: Source) { repick = s; folderAgain.launch(null) }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
-            Text("Sources", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            IconButton(onClick = { adding = true }) { Icon(Icons.Rounded.Add, "Add a course") }
+        Row(Modifier.fillMaxWidth().padding(horizontal = Space.gutter, vertical = Space.s), verticalAlignment = Alignment.CenterVertically) {
+            RoundIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onClick = onBack)
+            Text("Sources", Modifier.weight(1f).padding(start = Space.l), style = MaterialTheme.typography.titleLarge, maxLines = 1)
+            RoundIconButton(Icons.Rounded.Add, "Add a course", onClick = { adding = true })
         }
-        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (data.sources.isEmpty()) item { Text("No sources yet. Tap + to add a course.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            items(data.sources, key = { it.id }) { s ->
-                val courses = data.courses.filter { it.sourceId == s.id }
-                val laidOut = s.kind !in setOf("hub", "links", "feed")
-                var menu by remember { mutableStateOf(false) }
-                Surface(
-                    onClick = { if (laidOut) SetupNav.open(s.id) else editing = s },
-                    shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(Modifier.padding(start = 16.dp, top = 6.dp, bottom = 12.dp), verticalAlignment = Alignment.Top) {
-                        Column(Modifier.weight(1f).padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(s.name, style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                kindName(s.kind) + " · " + courses.size + (if (courses.size == 1) " course" else " courses") +
-                                    " · " + courses.sumOf { it.lessons.size } + " lessons",
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            val err = errors[s.id]
-                            when {
-                                s.id in scanning -> Text(readingWords(found[s.id]), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                                err != null -> {
-                                    Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                                    TextButton(onClick = { read(s) }, contentPadding = PaddingValues(0.dp)) { Text("Try again") }
+        if (data.sources.isEmpty()) {
+            EmptyState(Icons.Rounded.Folder, "No sources yet", "A folder, a share or a feed with your lessons.", action = "Add a course", onAction = { adding = true })
+            return@Column
+        }
+        LazyColumn(contentPadding = PaddingValues(bottom = 40.dp)) {
+            item {
+                GroupCard(Modifier.padding(horizontal = Space.gutter, vertical = Space.s)) {
+                    data.sources.forEach { s ->
+                        val courses = data.courses.filter { it.sourceId == s.id }
+                        val laidOut = s.kind !in setOf("hub", "links", "feed")
+                        val err = errors[s.id]
+                        val lost = err == SourceErrors.LOST_FOLDER && s.kind == "folder"
+                        var menu by remember(s.id) { mutableStateOf(false) }
+                        val facts = kindName(s.kind) + " · " + courses.size + (if (courses.size == 1) " course" else " courses") +
+                            " · " + courses.sumOf { it.lessons.size } + " lessons"
+                        Box(
+                            Modifier.fillMaxWidth().combinedClickable(
+                                onClick = { if (laidOut) SetupNav.open(s.id) else editing = s },
+                                onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); menu = true },
+                            ),
+                        ) {
+                            ListRow(
+                                s.name,
+                                when {
+                                    s.id in scanning -> readingWords(found[s.id])
+                                    err != null -> err
+                                    else -> facts + (app.courses.lastRead(s.id).takeIf { it > 0 }?.let { " · read " + readWhen(it).replaceFirstChar { c -> c.lowercase() } } ?: "")
+                                },
+                                icon = kindIcon(s.kind),
+                                subtitleColor = if (err != null && s.id !in scanning) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.Unspecified,
+                            ) {
+                                if (err != null && s.id !in scanning) RowAction(if (lost) "Pick again" else "Try again", { if (lost) pickAgain(s) else read(s) })
+                                Box {
+                                    IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Choices for ${s.name}") }
+                                    DrawerMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                        SourceMenuRow("Read again", Icons.Rounded.Refresh, enabled = s.id !in scanning) { menu = false; read(s) }
+                                        if (s.kind == "folder") SourceMenuRow("Pick the folder again", Icons.Rounded.Folder) { menu = false; pickAgain(s) }
+                                        SourceMenuRow("Edit", Icons.Rounded.Edit) { menu = false; editing = s }
+                                        if (laidOut) SourceMenuRow("Change how it is shown", Icons.Rounded.Tune) { menu = false; SetupNav.open(s.id) }
+                                        val hidden = courses.filter { it.hidden }
+                                        if (hidden.isNotEmpty()) SourceMenuRow("Show ${hidden.size} hidden course" + if (hidden.size == 1) "" else "s", Icons.Rounded.Visibility) {
+                                            menu = false; hidden.forEach { c -> app.courses.editCourse(c.id) { it.copy(hidden = false) } }
+                                        }
+                                        SourceMenuRow("Remove", Icons.Rounded.DeleteOutline) { menu = false; removing = s }
+                                    }
                                 }
-                                else -> app.courses.lastRead(s.id).takeIf { it > 0 }?.let { at ->
-                                    Text("Read " + readWhen(at).replaceFirstChar { it.lowercase() }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-                        }
-                        Box {
-                            IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
-                            DrawerMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                SourceMenuRow("Read again", Icons.Rounded.Refresh, enabled = s.id !in scanning) { menu = false; read(s) }
-                                SourceMenuRow("Edit", Icons.Rounded.Edit) { menu = false; editing = s }
-                                if (laidOut) SourceMenuRow("Change how it is shown", Icons.Rounded.Tune) { menu = false; SetupNav.open(s.id) }
-                                val hidden = courses.filter { it.hidden }
-                                if (hidden.isNotEmpty()) SourceMenuRow("Show ${hidden.size} hidden course" + if (hidden.size == 1) "" else "s", Icons.Rounded.Visibility) {
-                                    menu = false; hidden.forEach { c -> app.courses.editCourse(c.id) { it.copy(hidden = false) } }
-                                }
-                                SourceMenuRow("Remove", Icons.Rounded.DeleteOutline) { menu = false; removing = s }
                             }
                         }
                     }
@@ -500,13 +519,15 @@ fun SourcesScreen(onBack: () -> Unit) {
     if (adding) AddSourceSheet(onDismiss = { adding = false })
     editing?.let { s -> AddSourceSheet(onDismiss = { editing = null }, editing = s) }
     removing?.let { s ->
-        AlertDialog(
-            onDismissRequest = { removing = null },
-            title = { Text("Remove ${s.name}?") },
-            text = { Text("Its courses leave ObsiLearn, and their progress notes go to the vault's trash, where you can get them back. Your files stay where they are. Your highlights stay in the app and in your vault.") },
-            confirmButton = { TextButton(onClick = { app.courses.removeSource(s.id); removing = null }) { Text("Remove") } },
-            dismissButton = { TextButton(onClick = { removing = null }) { Text("Keep") } },
-        )
+        SmoothSheet(onDismissRequest = { removing = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            ConfirmStep(
+                "Remove ${s.name}?",
+                "Its courses leave ObsiLearn, and their progress notes go to the vault's trash, where you can get them back. " +
+                    "Your files stay where they are. Your highlights stay in the app and in your vault.",
+                yesLabel = "Remove ${s.name}",
+                onBack = { removing = null },
+            ) { app.courses.removeSource(s.id); removing = null }
+        }
     }
 }
 
