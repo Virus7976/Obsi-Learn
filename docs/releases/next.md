@@ -74,3 +74,12 @@
 - Fixed: when lessons finished saving or transcribing, the daily Review nudge disappeared with the work notice.
 - The work notice no longer renames the "Background work" channel in system settings.
 - "Finish your note" hides the lesson title on the lock screen.
+- Picking lessons uses the same bar as the other Obsi apps: Mark as done, Queue (Play next or Add to queue, in the order picked) and Add to a playlist on top. In ⋮: Watch later, Mark as not done, Pin, Unpin, Add a tag, Set the category, Save for offline, Remove offline copy, Select up to here, Make transcripts, Select all and Remove.
+- Add a tag and Set the category for many: type a new one or pick one you already use. Removing several lessons asks first, like removing one.
+- The lock screen player no longer counts as the app being open: the video stays off and the clock stays slow while the phone is locked.
+- Every action on several picked items shows the small one-line notice with Undo, like "10 made private · Undo".
+- Settings › Private: hold a row to pick several, then Make not private for all of them at once. Each one shows "Not private any more" with Undo.
+- Look up and picking a whole sentence now stop at Chinese and Japanese full stops (。！？), and at a full stop only when a space follows it.
+- Dates from a template ({{date:YYYY-MM-DD}} and the like) are always written with plain digits, whatever the phone's language.
+- A note you renamed or moved in Obsidian is found by its obsi_id first, so it is never saved twice.
+- Obsi/Obsi.base, one Bases table of every Obsi note, is put in your vault the first time a note is saved. It is never written over.
