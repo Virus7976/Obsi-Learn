@@ -164,7 +164,7 @@ class Transcriber(
         if (todo.isEmpty()) { toast("Those lessons have transcripts already."); return }
         todo.forEach { id -> engine?.let { engineFor[id] = it } ?: engineFor.remove(id) }
         // Not a redo: a lesson's own subtitle file, or the show's transcript, is used first. It is quick and free.
-        queue(todo, if (todo.size == 1) "Making a transcript" else "Making transcripts", "Transcripts are ready.", "Some transcripts could not be made: ") { transcribe(it, useSubs = !redo) }
+        queue(todo, if (todo.size == 1) "Making a transcript" else "Making transcripts", "Transcripts are ready.", "Some transcripts could not be made: ", heavy = true) { transcribe(it, useSubs = !redo) }
     }
 
     /**
@@ -185,8 +185,8 @@ class Transcriber(
     }
 
     /** Runs [work] for each lesson, one at a time, and saves what it makes as the lesson's transcript. */
-    private fun queue(todo: List<String>, title: String, ready: String, failedText: String, work: suspend (String) -> TranscriptData) {
-        if (_progress.value.isEmpty()) { batchTotal = 0; jobTitle = title }
+    private fun queue(todo: List<String>, title: String, ready: String, failedText: String, heavy: Boolean = false, work: suspend (String) -> TranscriptData) {
+        if (_progress.value.isEmpty()) { batchTotal = 0; jobTitle = title; runAnyway = false }
         batchTotal += todo.size
         todo.forEach { id -> _progress.update { it + (id to -1f) } }
         publish()
@@ -194,6 +194,19 @@ class Transcriber(
             jobs[id] = scope.launch {
                 lock.withLock {
                     _failed.update { it - id }
+                    // Many lessons on the phone's own speech model take a lot of battery: the next one waits for
+                    // the charger, or for more than 30% with battery saver off. One lesson by itself never waits.
+                    if (heavy && batchTotal > 1 && !runAnyway && !(engineFor[id]?.let { it == "cloud" } ?: usesCloud())) {
+                        if (app.obsi.core.data.BatteryGate.awaitOk(context) {
+                            app.obsi.core.WorkNotice.waiting(
+                                context, JOB, jobTitle,
+                                "Waiting for the charger, or more than ${app.obsi.core.data.BatteryGate.MIN_LEVEL}% battery with battery saver off. " +
+                                    "${_progress.value.size} lessons left.",
+                                "Run now anyway", app.obsi.core.data.BatteryGate.anywayIntent(context),
+                            )
+                        }) runAnyway = true
+                        publish()
+                    }
                     runCatching { work(id) }
                         .onSuccess { data ->
                             library.saveTranscript(id, data)
@@ -221,6 +234,8 @@ class Transcriber(
     // ---- the job card and notification: which lesson, and how far the whole batch is ----
     private val JOB = "transcripts"
     @Volatile private var batchTotal = 0
+    /** "Run now anyway" was tapped: this batch no longer waits for the charger. */
+    @Volatile private var runAnyway = false
     @Volatile private var jobTitle = "Making transcripts"
 
     private fun publish() {
