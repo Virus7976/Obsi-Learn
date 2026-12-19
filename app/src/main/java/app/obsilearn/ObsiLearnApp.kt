@@ -178,11 +178,12 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
         playlists = Playlists(this)
         // The book web: context and links for every highlight, made by AI once you are done. Settings > AI.
         app.obsi.core.ai.HighlightContext.host = object : app.obsi.core.ai.HighlightContext.Host {
-            override fun items() = library.videos.value.filter { it.highlights.isNotEmpty() }.map { v ->
+            // Lessons of private courses never go to the AI service.
+            override fun items() = shownLessons().filter { it.highlights.isNotEmpty() }.map { v ->
                 app.obsi.core.ai.HighlightContext.Item(v.meta.id, v.meta.title, v.meta.author, "lesson", v.highlights, done = v.done, opened = v.playedAt)
             }
             override fun doc(itemId: String): app.obsi.core.data.TranscriptDoc? {
-                val v = library.get(itemId) ?: return null
+                val v = library.get(itemId)?.takeIf { listOf(it).withoutPrivateLessons(this@ObsiLearnApp).isNotEmpty() } ?: return null
                 // A PDF, document or reading lesson has no transcript: read its text the way the reader does.
                 if (v.meta.isFile) return fileDoc(v.meta)
                 val tr = library.loadTranscript(itemId) ?: return null
@@ -199,8 +200,8 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
                 noteUpdates[itemId]?.cancel()
                 noteUpdates[itemId] = appScope.launch {
                     kotlinx.coroutines.delay(6_000)
-                    runCatching { app.obsilearn.obsidian.AutoClip.run(this@ObsiLearnApp, itemId, onlyExisting = true) }
-                        .onFailure { android.util.Log.w("ObsiLearn", "note update failed", it) }
+                    app.obsi.core.data.NoteKeeper.report(itemId, runCatching { app.obsilearn.obsidian.AutoClip.run(this@ObsiLearnApp, itemId, onlyExisting = true) }
+                        .getOrElse { app.obsi.core.obsidian.AutoSave.NOT_SAVED + (it.message ?: "something went wrong.") })
                 }
             }
             override fun recolour(itemId: String, colours: Map<String, Int>) {
@@ -212,15 +213,17 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
                 noteUpdates[itemId]?.cancel()
                 noteUpdates[itemId] = appScope.launch {
                     kotlinx.coroutines.delay(6_000)
-                    runCatching { app.obsilearn.obsidian.AutoClip.run(this@ObsiLearnApp, itemId, onlyExisting = true) }
+                    app.obsi.core.data.NoteKeeper.report(itemId, runCatching { app.obsilearn.obsidian.AutoClip.run(this@ObsiLearnApp, itemId, onlyExisting = true) }
+                        .getOrElse { app.obsi.core.obsidian.AutoSave.NOT_SAVED + (it.message ?: "something went wrong.") })
                 }
             }
-            override fun knownTags() = library.videos.value.flatMap { x -> x.tags + x.highlights.flatMap { it.tags } }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
+            override fun knownTags() = shownLessons().flatMap { x -> x.tags + x.highlights.flatMap { it.tags } }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
         }
         app.obsi.core.ai.HighlightContext.start(this, library.videos)
         // Find the source: who first said a quote in a lesson, from Wikiquote. See SourceFinder.
         app.obsi.core.source.SourceFinder.host = object : app.obsi.core.source.SourceFinder.Host {
-            override fun items() = library.videos.value.filter { it.highlights.isNotEmpty() }.map { v ->
+            // Lessons of private courses are never looked up on the web.
+            override fun items() = shownLessons().filter { it.highlights.isNotEmpty() }.map { v ->
                 app.obsi.core.source.SourceFinder.Item(v.meta.id, v.meta.title, v.meta.author, "lesson", v.highlights, description = v.meta.description, notePath = v.notePath)
             }
             override fun save(itemId: String, highlightId: String, source: app.obsi.core.data.QuoteSource?) {
@@ -351,10 +354,12 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
         // Save by itself at the first highlight, and keep clipped notes up to date. See NoteKeeper.
         app.obsi.core.data.NoteKeeper.watch(
             appScope,
-            library.videos.map { l -> l.map { app.obsi.core.data.NoteKeeper.Item(it.meta.id, it.highlights, it.clippedAt) } },
+            // Lessons of private courses are left out: making a course private stops new writes to its notes.
+            library.videos.map { l -> l.withoutPrivateLessons(this@ObsiLearnApp).map { app.obsi.core.data.NoteKeeper.Item(it.meta.id, it.highlights, it.clippedAt) } },
             { settings.value },
-            update = { id -> runCatching { app.obsilearn.obsidian.AutoClip.run(this@ObsiLearnApp, id, onlyExisting = true) } },
-            first = { id -> autoClip(id) },
+            update = { id -> app.obsilearn.obsidian.AutoClip.run(this@ObsiLearnApp, id, onlyExisting = true) },
+            first = { id -> autoClip(id, quiet = true) },
+            waitingFile = java.io.File(filesDir, "notes-waiting.json"),
         )
         player.onPosition = { id, sec -> library.edit(id) { it.copy(positionSec = sec, playedAt = System.currentTimeMillis()) } }
         // Each course keeps its own speed: set it once, and every lesson of that course plays at it.
@@ -382,22 +387,29 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
         updates.checkIfDue()
     }
 
-    /** Saves the highlights to Obsidian when a video ends, if that is switched on. Nothing is asked. */
-    fun autoClip(id: String) {
-        if (!settings.value.autoClip) return
+    /**
+     * Saves the highlights to Obsidian when a video ends, if that is switched on. Nothing is asked.
+     * [quiet]: asked by NoteKeeper (it checks the setting itself), so a note that worked is not announced.
+     */
+    fun autoClip(id: String, quiet: Boolean = false) {
+        if (!quiet && !settings.value.autoClip) return
         // It runs near the end and again at the end. The second run has work only if something changed.
-        val now = library.get(id)?.highlights ?: return
+        // A private course's lessons get nothing new in their notes.
+        val now = library.get(id)?.takeIf { listOf(it).withoutPrivateLessons(this).isNotEmpty() }?.highlights ?: return
         if (!autoSaves.begin(id, now)) return
         appScope.launch {
             val result = runCatching { app.obsilearn.obsidian.AutoClip.run(this@ObsiLearnApp, id) }
             // Only a save that worked stops the next try. A failed one runs again at the next chance.
             val again = autoSaves.end(id, now, result.isSuccess && app.obsilearn.obsidian.AutoClip.worked(result.getOrNull()))
-            result.getOrNull()?.let { message ->
+            val message = result.getOrElse { app.obsi.core.obsidian.AutoSave.NOT_SAVED + (it.message ?: "something went wrong.") }
+            // A failure waits in Settings › Vaults and is tried again; it is not shown each time.
+            app.obsi.core.data.NoteKeeper.report(id, message)
+            app.obsi.core.data.NoteKeeper.toShow(message, quiet)?.let { text ->
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                    android.widget.Toast.makeText(this@ObsiLearnApp, message, android.widget.Toast.LENGTH_LONG).show()
+                    android.widget.Toast.makeText(this@ObsiLearnApp, text, android.widget.Toast.LENGTH_LONG).show()
                 }
             }
-            if (again) autoClip(id)
+            if (again) autoClip(id, quiet)
         }
     }
 
