@@ -12,3 +12,5 @@
 - Everything else is under More: Move to end of queue, Make context, Open note, Edit details (category and tags), Save for offline, Go to the course, Pin, Move to library.
 - A course's menu: Move to a folder, Mark all done, Save offline, More. Open note, Rename, Start round, Change how it is shown, Hide and Make private are under More.
 - A course folder's menu: Open, More; Delete at the bottom.
+- Read aloud uses much less battery with the screen off. The spoken word is only followed while the page is on screen.
+- The lock screen picture for read aloud is made once and kept, and a phone voice or saved audio no longer keeps Wi-Fi awake.
