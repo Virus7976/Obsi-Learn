@@ -411,7 +411,7 @@ fun HomeScreen(
             )
 
             if (showQueue) queueTab(
-                queue = if (query.isBlank()) queue else queue.filter { id -> videos.firstOrNull { it.meta.id == id }?.matchesQuery(query) == true },
+                queue = if (query.isBlank()) queue else videos.associateBy { it.meta.id }.let { byId -> queue.filter { id -> byId[id]?.matchesQuery(query) == true } },
                 videos = videos, nowId = if (query.isBlank()) nowId else null, onOpenVideo = onOpen,
                 onClear = { app.queue.clear() }, onRemove = { app.queue.remove(it) },
                 onMore = { actionsInPlaylist = false; actionsFor = it },
