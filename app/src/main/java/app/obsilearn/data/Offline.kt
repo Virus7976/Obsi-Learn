@@ -47,7 +47,8 @@ class Offline(private val context: Context, private val store: CourseStore) {
         val (course, _, lesson) = store.find(id) ?: return false
         val uri = lesson.media.ifBlank { lesson.page }
         if (uri.startsWith("content:") || uri.startsWith("file:")) return false
-        return store.source(course.sourceId)?.kind != "folder"
+        val s = store.source(course.sourceId) ?: return true
+        return !(s.kind == "folder" || s.uri.startsWith("content:") || s.uri.startsWith("file:"))
     }
 
     /** True when a save of [id] must wait for Wi-Fi now. */
