@@ -189,6 +189,7 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
         courses = app.obsilearn.data.CourseStore(this)
         offline = app.obsilearn.data.Offline(this, courses)
         offline.fetchFile = { sid, uri -> localFile(sid, uri) }
+        offline.wifiOnly = { learn.value.wifiOnly }
         // A saved lesson keeps its transcript too: the subtitle file or podcast link can be gone offline.
         offline.keepTranscript = keep@{ id ->
             if (library.loadTranscript(id) != null) return@keep

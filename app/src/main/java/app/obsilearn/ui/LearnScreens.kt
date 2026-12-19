@@ -20,16 +20,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -43,16 +40,22 @@ import app.obsi.core.ui.VaultNotesPage
 import app.obsi.core.obsidian.VaultNotes
 import app.obsilearn.data.LearnSettings
 import app.obsilearn.data.Transcriber
-
-@Composable
-private fun Card(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            content()
-        }
-    }
-}
+import app.obsi.core.ui.ConfirmStep
+import app.obsi.core.ui.ListRow
+import app.obsi.core.ui.MenuChip
+import app.obsi.core.ui.MenuChoice
+import app.obsi.core.ui.RoundIconButton
+import app.obsi.core.ui.RowAction
+import app.obsi.core.ui.Section
+import app.obsi.core.ui.SmoothSheet
+import app.obsi.core.ui.Space
+import app.obsi.core.ui.TextStep
+import app.obsi.core.ui.glanceCount
+import app.obsi.core.ui.groupGap
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 
 @Composable
 internal fun SwitchLine(title: String, about: String?, on: Boolean, onChange: (Boolean) -> Unit) {
@@ -103,6 +106,7 @@ fun VaultNotesScreen(onBack: () -> Unit) {
 }
 
 /** ObsiLearn's own settings: transcripts, offline copies, and the pages for sources and vault notes. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun LearnSettingsScreen(onBack: () -> Unit) {
     val app = LocalApp.current
@@ -110,86 +114,109 @@ fun LearnSettingsScreen(onBack: () -> Unit) {
     val l by app.learn.state.collectAsState()
     val model by app.transcriber.modelProgress.collectAsState()
     val saved by app.offline.saved.collectAsState()
+    val data by app.courses.state.collectAsState()
+    val scheme = MaterialTheme.colorScheme
+    var confirmRemove by remember { mutableStateOf(false) }
+    var editLanguage by remember { mutableStateOf(false) }
     fun set(block: (LearnSettings) -> LearnSettings) = app.learn.update(block)
+    @Composable fun Toggle(on: Boolean, change: (Boolean) -> Unit) = androidx.compose.material3.Switch(checked = on, onCheckedChange = change)
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
-            Text("Courses and transcripts", style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.fillMaxWidth().padding(horizontal = Space.gutter, vertical = Space.s), verticalAlignment = Alignment.CenterVertically) {
+            RoundIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onClick = onBack)
+            Text("Courses and transcripts", Modifier.padding(start = Space.l), style = MaterialTheme.typography.titleLarge, maxLines = 1)
         }
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Card("Sources") {
-                Text("Where your courses are.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = nav.openSources) { Text("Open sources") }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 40.dp)) {
+            Section("Your courses") {
+                ListRow("Sources", value = glanceCount(data.sources.size), onClick = nav.openSources)
+                ListRow("Vault notes", value = if (l.progressNotes) "On" else "Off", onClick = nav.openVaultNotes)
             }
-            Card("Playing") {
-                SwitchLine("Go on to the next lesson", "When a lesson ends, the next one starts. A reading lesson waits for you to open it.", l.autoNext) { v -> set { it.copy(autoNext = v) } }
-                SwitchLine("Small window when you leave", "A video that plays goes on in a small window over other apps.", l.pictureInPicture) { v -> set { it.copy(pictureInPicture = v) } }
+            Section("Playing") {
+                ListRow("Go on to the next lesson", "A reading lesson waits for you to open it.", onClick = { set { it.copy(autoNext = !it.autoNext) } }) {
+                    Toggle(l.autoNext) { v -> set { it.copy(autoNext = v) } }
+                }
+                ListRow("Small window when you leave", "A video goes on in a small window over other apps.", onClick = { set { it.copy(pictureInPicture = !it.pictureInPicture) } }) {
+                    Toggle(l.pictureInPicture) { v -> set { it.copy(pictureInPicture = v) } }
+                }
             }
-            Card("Vault notes") {
-                Text("One progress note per course, in your vault.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = nav.openVaultNotes) { Text("Open vault notes") }
-            }
-            Card("Transcripts") {
-                val aiNow by androidx.compose.runtime.remember { Ai.store(app) }.state.collectAsState()
-                val cloud = if (l.engineChosen) l.engine == "cloud" else aiNow.speech != null
-                Text("For lessons with no subtitle file.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(!cloud, { set { it.copy(engine = "phone", engineChosen = true) } }, label = { Text("On this phone") })
-                    FilterChip(cloud, { set { it.copy(engine = "cloud", engineChosen = true) } }, label = { Text("With your key") })
+
+            val aiNow by remember { Ai.store(app) }.state.collectAsState()
+            val cloud = if (l.engineChosen) l.engine == "cloud" else aiNow.speech != null
+            val ctx = LocalContext.current
+            Section("Transcripts", footer = "For lessons with no subtitle file. " + if (cloud) "Fast and very exact. You pay the service." else "Free, offline and private. Slower than a service.") {
+                ListRow("Made") {
+                    MenuChip(
+                        listOf(MenuChoice("phone", "On this phone"), MenuChoice("cloud", "With your key")),
+                        if (cloud) "cloud" else "phone",
+                        { v -> set { it.copy(engine = v, engineChosen = true) } },
+                    )
                 }
                 if (!cloud) {
-                    Text("Free, offline and private. Slower than a service.", style = MaterialTheme.typography.bodySmall)
-                    val ctx = androidx.compose.ui.platform.LocalContext.current
-                    val best = androidx.compose.runtime.remember { PhoneSpeech.suggest(ctx) }
+                    val best = remember { PhoneSpeech.suggest(ctx) }
                     val now = PhoneSpeech.pick(ctx, l.phoneModel)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                        PhoneSpeech.Model.entries.forEach { m ->
-                            FilterChip(now == m, { set { it.copy(phoneModel = m.key) } }, label = { Text("${m.title}, ${m.mb} MB") })
+                    ListRow(
+                        "Speech model",
+                        now.about + (if (now == best) " Suits this phone." else "") + " " +
+                            (if (app.transcriber.modelReady(now)) "It is on the phone." else "Fetched the first time you make a transcript."),
+                    ) {
+                        MenuChip(
+                            PhoneSpeech.Model.entries.map { MenuChoice(it.key, "${it.title}, ${it.mb} MB") },
+                            now.key,
+                            { v -> set { it.copy(phoneModel = v) } },
+                        )
+                    }
+                    model?.let { p ->
+                        Box(Modifier.fillMaxWidth().groupGap().padding(horizontal = Space.l, vertical = Space.m)) {
+                            LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
                         }
                     }
-                    Text(now.about + if (now == best) " Suits this phone." else "", style = MaterialTheme.typography.bodySmall)
-                    Text(
-                        if (app.transcriber.modelReady(now)) "This model is on the phone." else "It is fetched the first time you make a transcript. Use Wi-Fi.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    model?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
                 } else {
-                    Text("Fast and very exact. You pay the service.", style = MaterialTheme.typography.bodySmall)
-                    val ai by androidx.compose.runtime.remember { Ai.store(app) }.state.collectAsState()
-                    val sp = ai.speech
-                    Text(
-                        if (sp != null) "Uses ${sp.title} (${sp.speechModel}), from Settings › AI service."
-                        else "Set it up in Settings › AI service: add an OpenRouter, Groq or OpenAI key, then pick it under Transcripts.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (sp != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
+                    val sp = aiNow.speech
+                    ListRow(
+                        if (sp != null) "Uses ${sp.title}" else "No service set up",
+                        if (sp != null) "${sp.speechModel}, from Settings › AI service." else "Add an OpenRouter, Groq or OpenAI key in Settings › AI service, then pick it under Transcripts.",
+                        titleColor = if (sp != null) androidx.compose.ui.graphics.Color.Unspecified else scheme.error,
                     )
-                    OutlinedTextField(
-                        l.language, { v -> set { it.copy(language = v.trim().lowercase()) } }, label = { Text("Language (blank finds it)") },
-                        placeholder = { Text("en") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    )
+                    ListRow("Language", value = l.language.ifBlank { "Found by itself" }, onClick = { editLanguage = true }) {
+                        if (l.language.isNotBlank()) RowAction("Auto", { set { it.copy(language = "") } })
+                    }
                 }
                 // Hidden until a text model works, like every AI part of the app.
                 val textAi by Ai.usable.collectAsState()
-                if (textAi) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Clean up with AI", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "Fixes misheard words, stops and capitals. Sends only the text, not the sound.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    androidx.compose.material3.Switch(l.cleanUp, { v -> set { it.copy(cleanUp = v) } })
+                if (textAi) ListRow("Clean up with AI", "Fixes misheard words, stops and capitals. Sends only the text, not the sound.", onClick = { set { it.copy(cleanUp = !it.cleanUp) } }) {
+                    Toggle(l.cleanUp) { v -> set { it.copy(cleanUp = v) } }
                 }
             }
-            Card("Offline") {
-                Text(
-                    "${saved.size} lesson" + (if (saved.size == 1) "" else "s") + " on this phone, " + app.offline.totalMb().let { if (it < 1) "under 1 MB." else "%.0f MB.".format(it) },
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                if (saved.isNotEmpty()) TextButton(onClick = { saved.keys.toList().forEach { app.offline.remove(it) } }) { Text("Remove all offline copies") }
+
+            val mb = app.offline.totalMb()
+            val size = if (mb < 1) "under 1 MB" else "%.0f MB".format(mb)
+            Section("Offline") {
+                ListRow("On this phone", value = if (saved.isEmpty()) "None" else "${saved.size} · $size")
+                ListRow("Wi-Fi only", "Saving lessons and getting the speech model never use mobile data.", onClick = { set { it.copy(wifiOnly = !it.wifiOnly) } }) {
+                    Toggle(l.wifiOnly) { v -> set { it.copy(wifiOnly = v) } }
+                }
+                if (saved.isNotEmpty()) ListRow("Remove all offline copies", titleColor = scheme.error, onClick = { confirmRemove = true })
+            }
+        }
+    }
+    if (confirmRemove) {
+        val n = saved.size
+        val size = app.offline.totalMb().let { if (it < 1) "under 1 MB" else "%.0f MB".format(it) }
+        SmoothSheet(onDismissRequest = { confirmRemove = false }, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            ConfirmStep(
+                "Remove all offline copies?",
+                "${if (n == 1) "1 lesson" else "$n lessons"}, $size, leave this phone. They play from their source again, and you can save them again.",
+                yesLabel = "Remove ${if (n == 1) "1 lesson" else "$n lessons"}",
+                onBack = { confirmRemove = false },
+            ) {
+                saved.keys.toList().forEach { app.offline.remove(it) }
+                confirmRemove = false
+            }
+        }
+    }
+    if (editLanguage) {
+        SmoothSheet(onDismissRequest = { editLanguage = false }, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            TextStep("Language", l.language, placeholder = "A code, like en or de", onBack = { editLanguage = false }) { v ->
+                set { it.copy(language = v.trim().lowercase()) }; editLanguage = false
             }
         }
     }

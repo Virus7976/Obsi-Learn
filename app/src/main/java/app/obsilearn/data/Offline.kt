@@ -39,6 +39,20 @@ class Offline(private val context: Context, private val store: CourseStore) {
     /** Gets a lesson's file as a local copy. Set by the app: the same copy the file viewer uses. */
     var fetchFile: ((sourceId: String, uri: String) -> File)? = null
 
+    /** Saves wait for Wi-Fi when this says so (Settings › Courses and transcripts › Wi-Fi only). Set by the app. */
+    var wifiOnly: () -> Boolean = { false }
+
+    /** A lesson whose file is read over the network (not a folder on the phone). */
+    private fun remote(id: String): Boolean {
+        val (course, _, lesson) = store.find(id) ?: return false
+        val uri = lesson.media.ifBlank { lesson.page }
+        if (uri.startsWith("content:") || uri.startsWith("file:")) return false
+        return store.source(course.sourceId)?.kind != "folder"
+    }
+
+    /** True when a save of [id] must wait for Wi-Fi now. */
+    private fun waitsForWifi(id: String) = wifiOnly() && remote(id) && app.obsi.core.data.Network.paysForData(context)
+
     /** Reads and stores a lesson's transcript, if it has one to read. Set by the app. A failure is skipped. */
     var keepTranscript: ((id: String) -> Unit)? = null
 
@@ -143,12 +157,20 @@ class Offline(private val context: Context, private val store: CourseStore) {
         // Lessons saved before transcripts were kept get theirs now.
         fillTranscripts(ids.filter { has(it) })
         // A lesson with a video saves the video and its files. A reading lesson saves only its files.
-        val todo = ids.filter { id ->
+        var todo = ids.filter { id ->
             val l = store.find(id)?.third ?: return@filter false
             val want = if (l.media.isBlank()) "files" else if (audioOnly) "audio" else "video"
             (l.media.isNotBlank() || l.page.isNotBlank() || l.resources.isNotEmpty()) && mode(id) != want && id !in _progress.value
         }
         if (todo.isEmpty()) { toast("Already on this phone."); return }
+        // On mobile data with Wi-Fi only on: lessons on the phone's own folders still save, the rest wait.
+        val waiting = todo.filter { waitsForWifi(it) }
+        if (waiting.isNotEmpty()) {
+            _failed.update { m -> m + waiting.associateWith { app.obsi.core.data.Network.waitsForWifi("Settings › Courses and transcripts") } }
+            toast(app.obsi.core.data.Network.waitsForWifi("Settings › Courses and transcripts"))
+            todo = todo - waiting.toSet()
+            if (todo.isEmpty()) return
+        }
         toast(if (todo.size == 1) "Saving for offline…" else "Saving ${todo.size} lessons for offline…")
         todo.forEach { id -> _progress.update { it + (id to -1f) } }
         for (id in todo) {
@@ -183,6 +205,7 @@ class Offline(private val context: Context, private val store: CourseStore) {
         if (localStreams(id) != null) return true
         val lesson = store.find(id)?.third ?: return false
         if (lesson.media.isBlank()) return false
+        if (waitsForWifi(id)) throw IllegalStateException(app.obsi.core.data.Network.waitsForWifi("Settings › Courses and transcripts"))
         val mode = if (lesson.kind == "video") "video" else "audio"
         lock.lock()
         try {

@@ -81,6 +81,14 @@ data class LearnSettings(
     val pictureInPicture: Boolean = true,
     /** The notification permission was asked for once already, so a lesson does not ask again. */
     val askedNotify: Boolean = false,
+    /** Saving lessons for offline and getting the speech model wait for Wi-Fi: they never use mobile data. */
+    val wifiOnly: Boolean = true,
+    /** How each podcast's episodes are sorted, by show (course) id: "new" or "old". A show with none is newest first. */
+    val podcastSort: Map<String, String> = emptyMap(),
+    /** Shows whose played episodes are hidden, by show (course) id. */
+    val podcastHidePlayed: Set<String> = emptySet(),
+    /** How the Files tab is sorted: "recent", "title" or "type". */
+    val filesSort: String = "recent",
 )
 
 class LearnSettingsStore(context: Context) : JsonFileStore<LearnSettings>(File(context.filesDir, "learn.json")) {
@@ -285,6 +293,8 @@ class Transcriber(
     private suspend fun ensureModel(m: PhoneSpeech.Model): File {
         val dir = modelDir(m.key)
         if (modelReady(m)) return dir
+        // Hundreds of MB: never on mobile data unless you turned Wi-Fi only off.
+        if (settings().wifiOnly && app.obsi.core.data.Network.paysForData(context)) error("The speech model is not on this phone yet. " + app.obsi.core.data.Network.waitsForWifi("Settings › Courses and transcripts"))
         modelProgress.value = 0f
         app.obsi.core.WorkNotice.progress(context, "speechmodel", "Getting the speech model", "${m.mb} MB, once. Then transcripts work with no internet.", 0, 0)
         var ok = false
