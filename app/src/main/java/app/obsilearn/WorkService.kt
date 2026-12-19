@@ -21,9 +21,39 @@ import androidx.core.content.ContextCompat
 class WorkService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        // Foreground at once: Android ends the app when a service started this way does not say so in time,
+        // even when it is told to stop a moment later.
+        goForeground(lastCount.coerceAtLeast(1))
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val n = intent?.getIntExtra(EXTRA_COUNT, 0) ?: 0
-        if (n <= 0) { stopSelf(); return START_NOT_STICKY }
+        // Every start is answered with startForeground first, also one that only says the work is done.
+        goForeground(n.coerceAtLeast(1))
+        // Only when no newer start came in meanwhile: that one is new work.
+        if (n <= 0) stopNow(startId)
+        return START_NOT_STICKY
+    }
+
+    /** Android's time limit for this kind of work ran out (Android 14 and later): stop, the app carries on next time it opens. */
+    override fun onTimeout(startId: Int) { stopNow() }
+
+    override fun onTimeout(startId: Int, fgsType: Int) { stopNow() }
+
+    override fun onDestroy() {
+        running = false
+        super.onDestroy()
+    }
+
+    private fun stopNow(startId: Int? = null) {
+        if (startId != null) { if (stopSelfResult(startId)) runCatching { ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE) }; return }
+        runCatching { ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE) }
+        stopSelf()
+    }
+
+    private fun goForeground(n: Int) {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Saving and transcripts", NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
@@ -37,19 +67,42 @@ class WorkService : Service() {
             .build()
         val type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
         runCatching { ServiceCompat.startForeground(this, ID, note, type) }.onFailure { stopSelf() }
-        return START_NOT_STICKY
     }
 
     companion object {
         private const val CHANNEL = "work"
         private const val ID = 7301
         private const val EXTRA_COUNT = "count"
+        /** How long the count must stay at 0 before the service stops: work that ends and starts again does not flap it. */
+        private const val STOP_AFTER_MS = 3_000L
 
-        /** Starts the service with the number of lessons in work, or stops it at 0. */
+        /** Started and not yet destroyed. */
+        @Volatile private var running = false
+        @Volatile private var lastCount = 0
+        private val main by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+        private var stopping: Runnable? = null
+
+        /** Starts the service with the number of lessons in work, or stops it a little after the count reaches 0. */
         fun update(context: Context, count: Int) {
-            val i = Intent(context, WorkService::class.java).putExtra(EXTRA_COUNT, count)
-            if (count <= 0) { context.stopService(i); return }
-            runCatching { ContextCompat.startForegroundService(context, i) }
+            val app = context.applicationContext
+            main.post {
+                lastCount = count
+                stopping?.let { main.removeCallbacks(it) }
+                stopping = null
+                if (count > 0) {
+                    runCatching { ContextCompat.startForegroundService(app, Intent(app, WorkService::class.java).putExtra(EXTRA_COUNT, count)); running = true }
+                    return@post
+                }
+                if (!running) return@post
+                // The service is told through its own start, so it always calls startForeground before it stops.
+                val r = Runnable {
+                    stopping = null
+                    if (lastCount <= 0 && running) runCatching { app.startService(Intent(app, WorkService::class.java).putExtra(EXTRA_COUNT, 0)) }
+                        .onFailure { runCatching { app.stopService(Intent(app, WorkService::class.java)) } }
+                }
+                stopping = r
+                main.postDelayed(r, STOP_AFTER_MS)
+            }
         }
     }
 }
