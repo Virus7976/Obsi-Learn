@@ -74,6 +74,14 @@ class LayoutTest {
         assertEquals(2, courses[1].lessons.map { it.id }.toSet().size)
     }
 
+    @Test fun aLooseFileInTheRootOfALibraryIsLeftOut() {
+        val files = listOf(
+            e("Spanish", "Week 1", "Lesson 1.mp4"), e("Guitar", "Basics", "1 Chords.mp4"),
+            e("readme.pdf"), e("cover.jpg"),
+        )
+        assertEquals(listOf("Guitar", "Spanish"), Layout.courses(src, files).map { it.title })
+    }
+
     @Test fun allOneCourseKeepsDeepFoldersAsModules() {
         val files = listOf(e("Part A", "Unit 1", "x.mp4"), e("Part B", "Unit 1", "y.mp4"))
         val c = Layout.courses(src.copy(oneCourse = true), files).single()

@@ -227,7 +227,20 @@ fun HomeScreen(
     val highlightCount = remember(videoKey) { videos.sumOf { v -> v.highlights.count { it.text.isNotBlank() || it.note.isNotBlank() } } }
     // A new search starts at the top, where the search box is, not wherever the list was scrolled to.
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    OnChanged("$tab|$query") { listState.scrollToItem(0) }
+    // Each tab, folder and See all page keeps its own place: going back to one finds it where you left it.
+    val view = "$tab|${page.orEmpty()}|${openPlaylist.orEmpty()}|${if (showPodcasts) openShow.orEmpty() else ""}|${courseUi.folder}"
+    val places = androidx.compose.runtime.saveable.rememberSaveable(saver = ScrollPlacesSaver) { HashMap<String, IntArray>() }
+    var placeOf by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("$view#$query") }
+    LaunchedEffect(view, query) {
+        val now = "$view#$query"
+        if (now != placeOf) {
+            placeOf = now
+            val at = if (query.isEmpty()) places[view] else null
+            listState.scrollToItem(at?.getOrNull(0) ?: 0, at?.getOrNull(1) ?: 0)
+        }
+        if (query.isEmpty()) androidx.compose.runtime.snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { (i, o) -> places[view] = intArrayOf(i, o) }
+    }
     var refreshing by remember { mutableStateOf(false) }
     val pullState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
     val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
@@ -348,7 +361,7 @@ fun HomeScreen(
 
             if (showFiles) filesTab(
                 files = if (query.isBlank()) allFiles else allFiles.filter { matchesQuery(query, it.title, it.lessonTitle, it.course.title) },
-                items = videos.associateBy { it.meta.id }, fileId = app::fileId, offline = { f -> app.offline.fileSaved(f.lessonId, f.uri, offlineFiles) },
+                items = byId, fileId = app::fileId, offline = { f -> app.offline.fileSaved(f.lessonId, f.uri, offlineFiles) },
                 kind = fileKind, onKind = { fileKind = it }, sort = fileSort, onSort = { v -> app.learn.update { it.copy(filesSort = v) } },
                 onOpen = { f -> openFile(ctx, app, f.lessonId, f.uri, f.title, f.ext) },
                 // Hold a file for the same sheet as a lesson: done, tags, playlists, context, its note.
@@ -778,3 +791,17 @@ private fun SectionHeader(title: String, count: Int, always: Boolean = false, li
     }
 }
 
+
+/** The place of each list on Home, kept as plain text so it survives being saved: "index,offset,view". */
+internal val ScrollPlacesSaver = androidx.compose.runtime.saveable.Saver<HashMap<String, IntArray>, ArrayList<String>>(
+    save = { m -> ArrayList(m.map { (k, v) -> "${v[0]},${v[1]},$k" }) },
+    restore = { list ->
+        HashMap<String, IntArray>().also { m ->
+            list.forEach { s ->
+                val p = s.split(',', limit = 3)
+                val i = p.getOrNull(0)?.toIntOrNull(); val o = p.getOrNull(1)?.toIntOrNull()
+                if (p.size == 3 && i != null && o != null) m[p[2]] = intArrayOf(i, o)
+            }
+        }
+    },
+)

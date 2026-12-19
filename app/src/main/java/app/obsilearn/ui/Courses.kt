@@ -190,7 +190,7 @@ fun LazyListScope.coursesSection(
     }
     val searching = query.isNotBlank()
     val here = if (searching) "" else ui.folder
-    val (folders, inHere) = if (searching) emptyList<String>() to courses.filter { c -> c.title.contains(query, true) || c.lessons.any { it.title.contains(query, true) } }
+    val (folders, inHere) = if (searching) emptyList<String>() to courses.filter { c -> Omni.fuzzy(c.title, query.trim()) != null || c.lessons.any { it.title.contains(query.trim(), true) } }
     else CourseLists.at(courses, here)
 
     if (here.isNotEmpty()) item("courses-folder") {
@@ -357,10 +357,13 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
     val byId = remember(videos) { videos.associateBy { it.meta.id } }
     val p = remember(course, byId) { progressOf(course, byId) }
     // Only whether the file is there: decoding every transcript to check would stall the screen.
-    val hasTranscript by androidx.compose.runtime.produceState(emptySet<String>(), course.lessons, made) {
+    // Kept, so coming back to the course does not make the transcript marks blink in again.
+    var transcriptsSeen by rememberSaveable(courseId) { mutableStateOf<Set<String>>(emptySet()) }
+    val hasTranscript by androidx.compose.runtime.produceState(transcriptsSeen, course.lessons, made) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             course.lessons.filter { it.subs.isNotBlank() || app.library.hasTranscript(it.id) }.mapTo(HashSet()) { it.id }
         }
+        transcriptsSeen = value
     }
     var menu by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf(false) }

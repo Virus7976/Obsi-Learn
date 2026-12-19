@@ -183,6 +183,19 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 
 private enum class Status { Loading, Ready, Failed }
 
+/** The last lesson's transcript and its laid-out text, held in memory only. One lesson at a time. */
+private object ReaderMemory {
+    var videoId: String? = null
+    var transcript: TranscriptData? = null
+    var made: Pair<String, Long>? = null
+    var docOf: TranscriptData? = null
+    var docKey: List<Any?>? = null
+    var doc: TranscriptDoc? = null
+
+    /** The text built for this very transcript with these settings, if it is the one kept. */
+    fun docFor(t: TranscriptData?, key: List<Any?>): TranscriptDoc? = doc.takeIf { t != null && t === docOf && key == docKey }
+}
+
 @Composable
 fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     val app = LocalApp.current
@@ -203,8 +216,12 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
 
     // Read from the phone off the main thread: a long transcript takes a while to decode.
-    var transcript by remember(videoId) { mutableStateOf<TranscriptData?>(null) }
-    var status by remember(videoId) { mutableStateOf(Status.Loading) }
+    // Coming back to the same lesson (from one of its files, or its course) shows the transcript at once.
+    var transcript by remember(videoId) { mutableStateOf(ReaderMemory.transcript.takeIf { ReaderMemory.videoId == videoId }) }
+    var status by remember(videoId) { mutableStateOf(if (transcript != null) Status.Ready else Status.Loading) }
+    LaunchedEffect(videoId, transcript) {
+        transcript?.let { ReaderMemory.videoId = videoId; ReaderMemory.transcript = it }
+    }
     var failure by remember(videoId) { mutableStateOf<String?>(null) }
     var retry by remember(videoId) { mutableIntStateOf(0) }
 
@@ -217,10 +234,10 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     var showPlayback by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var headerHidden by remember { mutableStateOf(false) }
-    // The player folds into one row while you read, so the text gets the screen.
-    var collapsed by remember(videoId) { mutableStateOf(false) }
+    // The player folds into one row while you read, so the text gets the screen. Both stay as you left them.
+    var collapsed by androidx.compose.runtime.saveable.rememberSaveable(videoId) { mutableStateOf(false) }
     // Pinned: the big picture stays while you scroll.
-    var pinned by remember(videoId) { mutableStateOf(false) }
+    var pinned by androidx.compose.runtime.saveable.rememberSaveable(videoId) { mutableStateOf(false) }
     val pulled = remember { intArrayOf(0) }
     val foldAfter = with(LocalDensity.current) { 48.dp.roundToPx() }
     // Full screen reading: no top row, player, bottom bar, status bar or navigation bar.
@@ -301,7 +318,10 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     val madeAt by app.transcriber.madeAt.collectAsState()
     val madeHere = madeAt[videoId]
     LaunchedEffect(madeHere) {
-        if (madeHere != null) withContext(Dispatchers.IO) { app.library.loadTranscript(videoId) }?.let { transcript = it; status = Status.Ready }
+        // Already read since it was made: coming back to the lesson does not read it again.
+        if (madeHere == null || ReaderMemory.made == videoId to madeHere) return@LaunchedEffect
+        withContext(Dispatchers.IO) { app.library.loadTranscript(videoId) }?.let { transcript = it; status = Status.Ready }
+        ReaderMemory.made = videoId to madeHere
     }
 
     // Playback keeps its own place while it runs. This catches a seek made while paused.
@@ -314,10 +334,13 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     }
 
     // The transcript as one block of text, built off the main thread.
-    val doc by produceState<TranscriptDoc?>(null, transcript, settings.lineLength, settings.showTimestamps, video.chapters) {
-        value = withContext(Dispatchers.Default) {
-            transcript?.let { TranscriptDoc.build(it.cues, video.chapters, settings.lineLength, settings.showTimestamps) }
-        }
+    // The last one built is kept, so coming back to the lesson does not lay the whole text out again.
+    val docKey = listOf(settings.lineLength, settings.showTimestamps, video.chapters)
+    val doc by produceState(ReaderMemory.docFor(transcript, docKey), transcript, settings.lineLength, settings.showTimestamps, video.chapters) {
+        val t = transcript
+        value = ReaderMemory.docFor(t, docKey) ?: withContext(Dispatchers.Default) {
+            t?.let { TranscriptDoc.build(it.cues, video.chapters, settings.lineLength, settings.showTimestamps) }
+        }?.also { d -> ReaderMemory.docOf = t; ReaderMemory.docKey = docKey; ReaderMemory.doc = d }
     }
     val colors = remember(doc, video.highlights) { doc?.let { Highlights.colorByWord(it.words, video.highlights) } }
     val noted = remember(doc, video.highlights) { doc?.let { Highlights.notedRuns(it.words, video.highlights) } }

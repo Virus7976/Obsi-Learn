@@ -202,7 +202,8 @@ object Layout {
             val name = tops.singleOrNull()?.let { title(it) } ?: source.name
             return listOf(course(source, name, emptyList(), files, now))
         }
-        return files.groupBy { it.folders.first() }
+        // A loose file in the root (a readme, a cover) belongs to no course, and must not stop the others.
+        return files.filter { it.folders.isNotEmpty() }.groupBy { it.folders.first() }
             .filter { (_, list) -> list.any { isMedia(it) } }
             .map { (top, list) -> course(source, title(top), listOf(top), list.map { it.copy(path = it.path.drop(1)) }, now) }
             .sortedWith(compareBy(natural) { it.title })

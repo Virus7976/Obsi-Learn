@@ -109,6 +109,8 @@ fun AppRoot(app: ObsiLearnApp, incomingLink: String?, onLinkConsumed: () -> Unit
                 else if (top is Screen.Doc && top.req.lessonId != id && app.courses.find(top.req.lessonId)?.third?.media?.isBlank() == true) stack[stack.lastIndex] = Screen.Reader(id)
                 else stack.add(Screen.Reader(id))
             }
+            // A quick double tap must not put the same screen on twice: Back would then seem to do nothing.
+            fun push(s: Screen) { if (stack.last() != s) stack.add(s) }
             fun pushCourse(id: String) {
                 val top = stack.last()
                 if (!(top is Screen.Course && top.id == id)) stack.add(Screen.Course(id))
@@ -124,7 +126,10 @@ fun AppRoot(app: ObsiLearnApp, incomingLink: String?, onLinkConsumed: () -> Unit
                 }
             }
             LaunchedEffect(Unit) {
-                SetupNav.requests.collect { id -> if (id != null) { stack.add(Screen.Setup(id)); SetupNav.requests.value = null } }
+                SetupNav.requests.collect { id ->
+                    // A second tap on the same source must not stack a second copy that Back then seems to ignore.
+                    if (id != null) { if (stack.last() != Screen.Setup(id)) stack.add(Screen.Setup(id)); SetupNav.requests.value = null }
+                }
             }
             val nav = remember {
                 Nav(
@@ -247,7 +252,7 @@ fun AppRoot(app: ObsiLearnApp, incomingLink: String?, onLinkConsumed: () -> Unit
                             incoming = addLink,
                             onConsumed = { addLink = null },
                             onOpen = nav.openVideo,
-                            onSettings = { stack.add(Screen.Settings) },
+                            onSettings = { push(Screen.Settings) },
                         )
                         // The reader also goes back by itself when its video is removed, so it checks that it is on top.
                         is Screen.Reader -> ReaderScreen(screen.id, onBack = { if (stack.last() == screen) pop() })
@@ -257,13 +262,13 @@ fun AppRoot(app: ObsiLearnApp, incomingLink: String?, onLinkConsumed: () -> Unit
                         Screen.LearnSettings -> LearnSettingsScreen(onBack = { pop() })
                         Screen.Settings -> SettingsScreen(
                             onBack = { pop() },
-                            onEditTemplate = { stack.add(Screen.Template(it)) },
+                            onEditTemplate = { push(Screen.Template(it)) },
                             appPages = listOf(
                                 SettingsEntry("learn", "Courses and transcripts", "Sources, transcripts, offline", Icons.Rounded.School),
                                 SettingsEntry("vaultnotes", "Vault notes", "Course progress notes in your vault", Icons.Rounded.Description),
                                 SettingsEntry("listen", "Read aloud", "Voice, speed, offline audio", Icons.Rounded.Headphones),
                             ),
-                            onAppPage = { id -> stack.add(when (id) { "learn" -> Screen.LearnSettings; "listen" -> Screen.Listen; else -> Screen.VaultNotes }) },
+                            onAppPage = { id -> push(when (id) { "learn" -> Screen.LearnSettings; "listen" -> Screen.Listen; else -> Screen.VaultNotes }) },
                         )
                         is Screen.Template -> TemplateEditorScreen(screen.id, onBack = { pop() })
                         is Screen.Doc -> DocScreen(screen.req, onBack = { if (stack.last() == screen) pop() })

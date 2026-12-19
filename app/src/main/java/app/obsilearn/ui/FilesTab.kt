@@ -160,8 +160,10 @@ private fun FileRow(f: CourseFile, item: SavedVideo?, saved: Boolean, onMore: ()
     val words = item?.meta?.words ?: 0
     val frac = if (words > 0) (item!!.positionSec / words).toFloat().coerceIn(0f, 1f) else 0f
     val marks = item?.highlights?.size ?: 0
+    // Holding a file buzzes like holding a lesson, so it is clear the menu came from it.
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp).clip(RoundedCornerShape(16.dp)).combinedClickable(onLongClick = onMore, onClick = onClick)
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp).clip(RoundedCornerShape(16.dp)).combinedClickable(onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onMore() }, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
