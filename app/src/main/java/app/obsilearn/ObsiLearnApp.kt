@@ -42,7 +42,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 
-class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.core.widget.WidgetPlayerApp, WidgetSource {
+class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.core.widget.WidgetPlayerApp, WidgetSource, app.obsi.core.notify.NoticeHost {
     override lateinit var settings: SettingsStore
         private set
     lateinit var library: Library
@@ -338,6 +338,8 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
                 // Your own queue first; then the course goes on by itself.
                 if (queue.ids.value.isNotEmpty()) playNextInQueue() else ended?.let { playNextInCourse(it) }
             }
+            // Nothing went on by itself and you are away: "Lesson done" with What stuck? and Next lesson.
+            ended?.let { lessonDoneNotice(it) }
         }
         player.onWatched = { finished(it); autoClip(it) }
         // What plays next waits in the player's own list, so it starts by itself, even with the app closed.
@@ -1023,6 +1025,82 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
 
     override fun reviewDeck() = reviews.widgetDeck(shownLessons()) { it.meta.title }
 
+    /** Review is the daily habit here: first in the app icon's menu, "12 cards waiting", at your usual review hour. */
+    override val reviewAtUsualHour = true
+
+    // ---------- the shade: Lesson done, What stuck?, Add to note ----------
+
+    /**
+     * "Lesson done · <lesson>" when a lesson ended, nothing else started playing (Play next lessons off, a
+     * reading lesson next, the end of the course, or the sleep timer) and you are away from the app.
+     * "What stuck?" takes a note into the lesson; "Next lesson" plays the next one (works on the lock screen),
+     * or opens it when it is a reading. Never for a private course.
+     */
+    private fun lessonDoneNotice(endedId: String) {
+        if (app.obsi.core.notify.NoticeKit.appOnShow()) return
+        if (player.state.value.videoId != endedId && player.state.value.videoId != null) return
+        if (endedId in app.obsilearn.ui.privateLessonIds(this)) return
+        val v = library.get(endedId) ?: return
+        val next = nextToPlay(endedId)?.takeIf { library.get(it.id) != null }
+        val nextAct = next?.let { n ->
+            if (n.media.isBlank()) app.obsi.core.notify.NoticeAct(KIND_NEXT, n.id, label = "Next lesson", open = app.obsi.core.notify.ObsiNotify.openItem(this, n.id))
+            else app.obsi.core.notify.NoticeAct(KIND_NEXT, n.id, label = "Next lesson", onLock = true)
+        }
+        app.obsi.core.notify.ItemNotices.post(
+            this,
+            app.obsi.core.notify.ItemNotice(
+                id = app.obsi.core.notify.NoticeIds.DONE,
+                tag = endedId,
+                title = "Lesson done",
+                text = app.obsi.core.notify.NoticeRules.itemTitle(v.meta.title, false, "Lesson done"),
+                lockTitle = "Lesson done",
+                open = app.obsi.core.notify.ObsiNotify.openItem(this, endedId),
+                reply = app.obsi.core.notify.NoticeReply(KIND_STUCK, endedId, label = "What stuck?", hint = "One thing to remember"),
+                acts = listOfNotNull(nextAct),
+            ),
+        )
+    }
+
+    /**
+     * A note typed under "Lesson done" (at the lesson's end) or shared in with "Add to note" (at the place you
+     * are): a note with no words highlighted, which goes into the lesson's Obsidian note like any other.
+     */
+    override suspend fun noticeReply(context: android.content.Context, kind: String, item: String, ref: String, text: String): String? {
+        if (kind != KIND_STUCK && kind != app.obsi.core.notify.AddToNoteActivity.KIND_SHARE) return null
+        val v = library.get(item) ?: return null
+        val playing = player.state.value.takeIf { it.videoId == item }?.positionSec
+        val at = when {
+            kind == KIND_STUCK -> v.meta.durationSec.toDouble().takeIf { it > 0 } ?: v.positionSec
+            else -> playing ?: v.positionSec
+        }.coerceAtLeast(0.0)
+        val note = app.obsi.core.data.Highlight(
+            java.util.UUID.randomUUID().toString(), at, at, "", text.trim(), settings.value.highlightColor, createdAt = System.currentTimeMillis(),
+        )
+        library.edit(item) { it.copy(highlights = it.highlights + note) }
+        return "Note saved"
+    }
+
+    /** "Next lesson" under "Lesson done": plays it from where you stopped, like opening it yourself. */
+    override suspend fun noticeAct(context: android.content.Context, kind: String, item: String, ref: String): Boolean {
+        if (kind != KIND_NEXT || !playable(item)) return false
+        val v = library.get(item) ?: return false
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+            player.load(item, v.meta.title, v.meta.author, v.resumeSec.takeIf { !v.done } ?: 0.0, force = true)
+            advanced.tryEmit(item)
+        }
+        return true
+    }
+
+    /** "Add to note" goes to the lesson playing now, else the one you had open last. */
+    override suspend fun noteTarget(context: android.content.Context): app.obsi.core.notify.NoteTarget? {
+        val shown = shownLessons()
+        val id = player.state.value.videoId?.takeIf { p -> shown.any { it.meta.id == p } }
+            ?: shown.maxByOrNull { maxOf(it.playedAt, it.updatedAt) }?.meta?.id
+            ?: return null
+        val v = shown.firstOrNull { it.meta.id == id } ?: return null
+        return app.obsi.core.notify.NoteTarget(v.meta.id, v.meta.title)
+    }
+
     // ---------- the shared player's service and lock screen ----------
 
     override val playerAppName = "ObsiLearn"
@@ -1138,3 +1216,7 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
         }
     }
 }
+
+/** The kinds of the "Lesson done" note and button. */
+private const val KIND_STUCK = "stuck"
+private const val KIND_NEXT = "next-lesson"

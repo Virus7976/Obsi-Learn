@@ -493,6 +493,8 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
         val now = app.library.get(videoId)?.highlights.orEmpty()
         val h = now.firstOrNull { it.id !in before } ?: Highlights.at(now, activeWord)
         if (h == null) { scope.launch { snackbar.showSnackbar(said) }; return }
+        // A light tick: the moment is kept, eyes can stay on the lesson.
+        app.obsi.core.phone.Haptics.start(view)
         markedNow = h.id
         editingId = h.id
         if (h.w0 >= 0) tview?.let { tv -> tv.post { tv.startResize(h.id, h.w0..h.w1) } }
@@ -538,7 +540,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                         "listen", if (watching) "Listen" else "Video", if (watching) Icons.Rounded.Headphones else Icons.Rounded.Videocam,
                         enabled = watching || !ps.value.noPicture,
                     ) { menu = false; app.player.setVideo(!watching) },
-                    QuickAction("done", "Done", Icons.Rounded.TaskAlt, on = video.done) { app.setDone(videoId, !video.done) },
+                    QuickAction("done", "Done", Icons.Rounded.TaskAlt, on = video.done) { if (!video.done) app.obsi.core.phone.Haptics.stop(view); app.setDone(videoId, !video.done) },
                     // AI only shows when an AI is set up and working.
                     if (aiOn) QuickAction("refine", "Refine", Icons.Rounded.AutoFixHigh, enabled = transcript != null) { menu = false; app.transcriber.refine(videoId) } else null,
                     QuickAction("note", "Note", Icons.Rounded.Sell) { menu = false; showActions = true },
