@@ -1,6 +1,5 @@
 package app.obsilearn.ui
 import app.obsi.core.phone.Haptics
-import app.obsi.core.ui.TimeChip
 import app.obsi.core.time.TimeClient
 import app.obsi.core.ui.HighlightNoteBar
 import app.obsi.core.ui.ColourPicker
@@ -515,6 +514,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
             Spacer(Modifier.height(if (immersive) 28.dp else if (pictureOnly) 0.dp else WindowInsets.statusBars.asPaddingValues().calculateTopPadding()))
             val noPicture by remember { derivedStateOf { ps.value.noPicture } }
             LaunchedEffect(noPicture) { if (noPicture) snackbar.showSnackbar("This lesson has sound only.") }
+            val courseName = remember(videoId) { app.courses.find(videoId)?.first?.title.orEmpty() }
             if (!immersive) ReaderHeader(
                 title = video.meta.title, author = video.meta.author, thumb = video.meta.thumb, ps = ps, host = app.player,
                 collapsed = collapsed, onExpand = { collapsed = false }, onBack = { if (watchFull) watchFull = false else onBack() },
@@ -526,6 +526,10 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                 menuOpen = menu, onMenu = { menu = it },
                 caption = captionNow,
                 bare = inPip,
+                // ObsiTime: now and then what you track slides out of ⋮; while a lesson plays it may offer
+                // "Track Learning/<course>?" once. Nothing when ObsiTime is not on the phone.
+                timeSuggest = if (playing) TimeClient.suggestion("Learning", courseName.ifBlank { video.meta.title }, null) else null,
+                peekBusy = searching || editingId != null,
             ) {
                 // Quick buttons you pick, then one row per group. See LessonMenu.kt.
                 val watching = ps.value.videoOn
@@ -586,16 +590,6 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
             if (!immersive && !collapsed) {
                 val lessonHere = remember(videoId) { app.courses.find(videoId)?.third }
                 LessonFilesRow(videoId, lessonHere, Modifier.padding(vertical = 6.dp))
-            }
-
-            // ObsiTime: what you are tracking, and "Track Learning/<course>?" while a lesson plays. Shows nothing
-            // when ObsiTime is not on the phone.
-            if (!immersive && !collapsed) {
-                val courseName = remember(videoId) { app.courses.find(videoId)?.first?.title.orEmpty() }
-                TimeChip(
-                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    suggest = if (playing) TimeClient.suggestion("Learning", courseName.ifBlank { video.meta.title }, null) else null,
-                )
             }
 
             playerError?.let { e ->
