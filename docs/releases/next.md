@@ -1,0 +1,1 @@
+- Settings › Your Obsi apps now shows the Obsidian plugins that work with the apps: Hours, Clips, Reel and Spaced Writing. Tap one to get it in Obsidian.
