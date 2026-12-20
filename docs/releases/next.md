@@ -1,0 +1,1 @@
+- Sync with GitSync: with GitSync on your phone and your vault in git, the app asks GitSync to pull when you open it and to push about 25 seconds after it saves a note or your progress, so fewer notes clash with your computer. Settings › Obsidian › Git.
