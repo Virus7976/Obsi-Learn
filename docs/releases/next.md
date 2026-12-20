@@ -1,0 +1,1 @@
+- Transcripts and read aloud follow along with a smooth glide instead of jumping.
