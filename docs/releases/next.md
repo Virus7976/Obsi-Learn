@@ -1,0 +1,1 @@
+- Fewer widgets in your widget list. Highlight and Review are now only in ObsiRead (Highlight already shows highlights from every Obsi app). This app keeps Now playing and Continue.
