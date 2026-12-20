@@ -2,3 +2,4 @@
 - Settings › Sync: every sync choice in one place (on or off, Sync now, when it last synced, pull before saving, how soon to push, sync when you leave or open the app). Searching "sync" or "git" finds it.
 - After you save, the push to git goes out within a few seconds, and GitSync wakes more surely while the app is open.
 - The other Obsi apps and the Obsidian plugins moved from the top of Settings to About › Obsi apps and plugins.
+- "Not synced. Tap to sync" now stays until you tap it. Before, it went away after a few seconds.
