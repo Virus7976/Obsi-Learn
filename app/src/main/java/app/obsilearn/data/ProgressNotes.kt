@@ -224,6 +224,8 @@ object ProgressNotes {
         ): Wrote = runCatching {
             // A lesson the library has no place for yet would be written as not done: wait for the library.
             if (course.lessons.any { videos[it.id] == null }) return Wrote.Later
+            // After a long gap with no sync, GitSync pulls first, so the note read here has the computer's ticks.
+            app.obsi.core.obsidian.GitSync.beforeWrite(context)
             val existing = file(course)
             val old = existing?.let(::readText).orEmpty()
             var mine = videos
@@ -245,6 +247,7 @@ object ProgressNotes {
             val name = nameOf(course) + ".md"
             val f = existing ?: dir.createFile("application/octet-stream", name)?.also { files[name.lowercase()] = it } ?: return Wrote.Failed
             context.contentResolver.openOutputStream(f.uri, "wt")!!.bufferedWriter().use { it.write(text) }
+            app.obsi.core.obsidian.GitSync.wrote(context)
             Wrote.Ok
         }.getOrDefault(Wrote.Failed)
 
