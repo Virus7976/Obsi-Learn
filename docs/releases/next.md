@@ -1,0 +1,4 @@
+- Sync with GitSync shows itself: a quiet notification says "Syncing with GitSync…", then "Synced", or "Not synced. Tap to sync" (the tap opens GitSync and syncs). Turn it off in Settings › Sync › Show sync in notifications.
+- Settings › Sync: every sync choice in one place (on or off, Sync now, when it last synced, pull before saving, how soon to push, sync when you leave or open the app). Searching "sync" or "git" finds it.
+- After you save, the push to git goes out within a few seconds, and GitSync wakes more surely while the app is open.
+- The other Obsi apps and the Obsidian plugins moved from the top of Settings to About › Obsi apps and plugins.
