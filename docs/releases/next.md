@@ -2,3 +2,8 @@
 - Sync: only one sync notice shows across the Obsi apps. When one app syncs, or you tap one, the others' notice goes.
 - Sync: "Not synced" now says "GitSync is asleep. Tap to sync" when GitSync's battery is not Unrestricted, with a Battery setting button.
 - Settings › Sync: new row "Let GitSync sync on its own". It opens GitSync's app page to set its battery to Unrestricted, so syncs never need a tap.
+- Highlight note bar: tapping ⋮ (or any button) while writing a note keeps the keyboard up
+- Highlight note bar: Memorize is now a small round button like the others, filled when on
+- Highlight note bar: all buttons the same size and evenly spaced, nothing cut off on a narrow phone
+- Highlight note bar: Tags puts the cursor in the tag box straight away
+- Highlight note bar: the note box is shorter while the keyboard is up, so more of the video shows
