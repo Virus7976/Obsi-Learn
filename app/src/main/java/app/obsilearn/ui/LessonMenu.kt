@@ -163,7 +163,7 @@ internal fun ColumnScope.LessonMenuItems(
         },
     )
 
-    ActionMenu(quick, learn.quick, onPicked = { keys -> app.learn.update { it.copy(quick = keys) } }, pages = pages, always = always) { open ->
+    ActionMenu(quick, learn.quick, onPicked = { keys -> app.learn.update { it.copy(quick = keys) } }, pages = pages, always = always, close = close) { open ->
         MenuItem(
             text = { Text("Mark as done") },
             leadingIcon = { Icon(Icons.Rounded.TaskAlt, null) },

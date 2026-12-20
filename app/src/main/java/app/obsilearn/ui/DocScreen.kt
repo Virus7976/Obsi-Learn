@@ -289,6 +289,7 @@ fun DocScreen(req: DocRequest, onBack: () -> Unit) {
                             quick, picked,
                             onPicked = { keys -> app.settings.update { it.copy(quickButtons = keys) } },
                             always = listOf("reading"),
+                            close = { more = false },
                         ) { _ ->
                             if (reading && "done" !in tiles) MenuItem(
                                 text = { Text("Mark as done") },
