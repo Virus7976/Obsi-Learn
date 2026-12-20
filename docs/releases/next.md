@@ -1,1 +1,2 @@
 - Settings › Your Obsi apps now shows the Obsidian plugins that work with the apps: Hours, Clips, Reel and Spaced Writing. Tap one to get it in Obsidian.
+- Quick note: long-press the app icon, or tap ⋮ in a lesson, and type or say a line. Save adds it to today's daily note in Obsidian, under "## Notes" with the time. Change the heading or turn the time off in Settings › Obsidian › Quick note.
