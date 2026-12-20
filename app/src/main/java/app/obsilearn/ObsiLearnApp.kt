@@ -1067,6 +1067,7 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
      */
     override suspend fun noticeReply(context: android.content.Context, kind: String, item: String, ref: String, text: String): String? {
         if (kind != KIND_STUCK && kind != app.obsi.core.notify.AddToNoteActivity.KIND_SHARE) return null
+        library.awaitLoaded()
         val v = library.get(item) ?: return null
         val playing = player.state.value.takeIf { it.videoId == item }?.positionSec
         val at = when {
@@ -1082,7 +1083,9 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
 
     /** "Next lesson" under "Lesson done": plays it from where you stopped, like opening it yourself. */
     override suspend fun noticeAct(context: android.content.Context, kind: String, item: String, ref: String): Boolean {
-        if (kind != KIND_NEXT || !playable(item)) return false
+        if (kind != KIND_NEXT) return false
+        library.awaitLoaded()
+        if (!playable(item)) return false
         val v = library.get(item) ?: return false
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
             player.load(item, v.meta.title, v.meta.author, v.resumeSec.takeIf { !v.done } ?: 0.0, force = true)
