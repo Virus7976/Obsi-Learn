@@ -1,0 +1,1 @@
+- The Highlight of the day and Review widgets now use your phone's colours, like the other Obsi widgets.
