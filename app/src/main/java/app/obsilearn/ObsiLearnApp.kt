@@ -1021,7 +1021,7 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
     override suspend fun recent(context: android.content.Context, n: Int) = shownLessons()
         .filter { it.playlistId.isEmpty() && !it.done && it.positionSec > 5 && it.resumeSec > 0.0 }
         .sortedByDescending { maxOf(it.playedAt, it.updatedAt) }.take(n)
-        .map { ContinueText.timed(it.meta.id, it.meta.title, it.positionSec, it.meta.durationSec.toDouble()) }
+        .map { ContinueText.timed(it.meta.id, it.meta.title, it.positionSec, it.meta.durationSec.toDouble(), lastAt = maxOf(it.playedAt, it.updatedAt)) }
 
     override fun reviewDeck() = reviews.widgetDeck(shownLessons()) { it.meta.title }
 
