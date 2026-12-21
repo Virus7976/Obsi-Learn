@@ -492,6 +492,8 @@ private fun CategoryTagsCard(v: SavedVideo, videos: List<SavedVideo>) {
                 v.meta.title, everyTag, v.tags, { addTag(it) },
                 onAutoAdd = { more -> app.library.edit(videoId) { x -> x.copy(tags = (x.tags + more).distinctBy { it.lowercase() }) } },
                 onUndo = { back -> app.library.edit(videoId) { x -> x.copy(tags = x.tags.filterNot { t -> back.any { it.equals(t, true) } }) } },
+                // Tags added in the background (Settings › AI service) show here once, with Undo.
+                itemId = videoId,
             )
         }
     }

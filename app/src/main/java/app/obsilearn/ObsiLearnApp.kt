@@ -224,6 +224,35 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
             override fun knownTags() = shownLessons().flatMap { x -> x.tags + x.highlights.flatMap { it.tags } }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
         }
         app.obsi.core.ai.HighlightContext.start(this, library.videos)
+        // Tags for lessons with none: when a course is added, and the ones added before, slowly. Settings > AI.
+        app.obsi.core.ai.AutoTags.host = object : app.obsi.core.ai.AutoTags.Host {
+            override val nouns = "lessons"
+            override fun items(): List<app.obsi.core.ai.AutoTags.Item> {
+                // Only lessons of a course that is read and not private (nor in a private folder) may go to the
+                // AI service: a lesson whose course is not known yet counts as private.
+                val all = courses.state.value.courses
+                val gone = app.obsilearn.ui.privateLessonIds(this@ObsiLearnApp)
+                val open = all.filterNot { inPrivateFolder(it) }.flatMapTo(HashSet()) { c -> c.lessons.map { it.id } }
+                return library.videos.value.filter { !it.meta.isFile }.map { v ->
+                    app.obsi.core.ai.AutoTags.Item(
+                        v.meta.id, v.meta.title, v.tags, added = v.addedAt,
+                        private = v.meta.id in gone || v.meta.id !in open,
+                    )
+                }
+            }
+            override fun about(id: String): String {
+                val v = library.get(id) ?: return ""
+                return listOf(
+                    v.meta.course.takeIf { it.isNotBlank() }?.let { "Course: $it" }.orEmpty(),
+                    v.meta.module.takeIf { it.isNotBlank() }?.let { "Module: $it" }.orEmpty(),
+                    v.meta.description,
+                ).filter { it.isNotBlank() }.joinToString("\n")
+            }
+            override fun knownTags() = shownLessons().flatMap { x -> x.tags + x.highlights.flatMap { it.tags } }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
+            override fun addTags(id: String, tags: List<String>) { library.edit(id) { x -> x.copy(tags = (x.tags + tags).distinctBy { it.lowercase() }) } }
+            override fun removeTags(id: String, tags: List<String>) { library.edit(id) { x -> x.copy(tags = x.tags.filterNot { t -> tags.any { it.equals(t, true) } }) } }
+        }
+        app.obsi.core.ai.AutoTags.start(this, library.videos)
         // Find the source: who first said a quote in a lesson, from Wikiquote. See SourceFinder.
         app.obsi.core.source.SourceFinder.host = object : app.obsi.core.source.SourceFinder.Host {
             // Lessons of private courses are never looked up on the web.
