@@ -1,3 +1,6 @@
 - Settings › Updates lists your other Obsi apps with their versions, and "Update all Obsi apps" updates the ones that are behind.
 - It says "2 Obsi apps have updates" when others are behind. "Check all" looks again.
 - Updates install by themselves, with no prompt, after the first one (Android 12 and up).
+- One Now playing widget for all Obsi apps. It shows what plays in ObsiLearn, ObsiTube or ObsiRead, and its buttons work on that app.
+- One Continue widget for all Obsi apps: what you were learning, watching or reading, newest first. Each row opens in its own app.
+- Both widgets now look like ObsiTime's widgets: your phone's colours, round buttons, a coloured dot for each app.
