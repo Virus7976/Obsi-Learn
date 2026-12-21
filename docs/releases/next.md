@@ -1,2 +1,6 @@
 - The Highlight of the day and Review widgets now use your phone's colours, like the other Obsi widgets.
 - Groundwork for Auto track.
+- Opening Settings › Private now puts your private courses, podcasts and private folders into the normal Courses, Podcasts, Files and search, with play, queue and every action, until it locks again.
+- While Private is open, a private course has Make not private in its menu.
+- Settings › Private has Lock now.
+- A lesson of a private course says "Private" on the notification and the Now playing widget, with no picture, and the lock screen player does not open for it.
