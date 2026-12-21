@@ -1,0 +1,2 @@
+- Quick notes pull from GitSync before writing and push after, so a note written on the phone no longer clashes with the computer's copy.
+- A sync conflict in a daily note's time lines is merged by itself when a quick note is written into that note.
