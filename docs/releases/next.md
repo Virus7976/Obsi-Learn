@@ -4,3 +4,5 @@
 - While Private is open, a private course has Make not private in its menu.
 - Settings › Private has Lock now.
 - A lesson of a private course says "Private" on the notification and the Now playing widget, with no picture, and the lock screen player does not open for it.
+- With Auto on (Settings › AI service), lessons with no tags get a few tags by themselves, from the lesson, its course and module, one every few seconds while the app is open. Lessons of private courses are never sent.
+- Settings › AI service: "Tag untagged lessons now", how far it is while it runs, and Undo for the last run.
