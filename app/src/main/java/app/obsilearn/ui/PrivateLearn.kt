@@ -34,11 +34,14 @@ fun List<SavedVideo>.withoutPrivateLessons(app: ObsiLearnApp): List<SavedVideo> 
     return if (gone.isEmpty()) this else filter { it.meta.id !in gone }
 }
 
-/** [this] without the lessons of private courses, again whenever a mark or a course changes. */
+/**
+ * [this] without the lessons of private courses, again whenever a mark or a course changes. While Settings ›
+ * Private is open they stay, like any other lesson (see [PrivateMarks.inLists]).
+ */
 @Composable
 fun List<SavedVideo>.shownLessons(): List<SavedVideo> {
     val app = LocalApp.current
-    val hidden by PrivateMarks.hidden.collectAsState()
+    val hidden by PrivateMarks.inLists.collectAsState()
     val data by app.courses.state.collectAsState()
     val list = this
     return remember(list, hidden, data) {

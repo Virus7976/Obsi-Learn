@@ -82,9 +82,13 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
         )
     }
 
-    /** True when the course sits in a private folder, so it shows only in Settings › Private. */
-    fun inPrivateFolder(c: app.obsilearn.data.Course): Boolean {
-        val marks = app.obsi.core.lock.PrivateMarks.ids(FolderTree.KIND)
+    /**
+     * True when the course sits in a private folder, so it shows only in Settings › Private. [hidden] is the set
+     * of private keys to go by: screens pass [app.obsi.core.lock.PrivateMarks.inLists], so while Private is open
+     * the folder's courses show like any other. The default (every mark) is for widgets, sync and the vault.
+     */
+    fun inPrivateFolder(c: app.obsilearn.data.Course, hidden: Set<String> = app.obsi.core.lock.PrivateMarks.hidden.value): Boolean {
+        val marks = app.obsi.core.lock.PrivateRules.ids(hidden, FolderTree.KIND)
         if (marks.isEmpty() || c.folder.isBlank()) return false
         return FolderTree.hiddenBy(c.folder, FolderTree.privatePaths(if (isFeed(c)) "podcasts" else "courses", marks))
     }
@@ -285,6 +289,9 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
         }
         player.explain = { e -> SourceErrors.say(e, player.state.value.videoId?.let { courses.find(it) }?.first?.sourceId?.let { courses.source(it) }) }
         player.artworkFor = { id -> library.get(id)?.meta?.image?.let { img -> if (img.startsWith("hub")) courses.find(id)?.let { courses.playable(it.first.sourceId, img).first } else img } }
+        // A lesson of a private course (or of one in a private folder) says "Private" on the notification and the
+        // Now playing widget, and skips the lock screen player.
+        player.isPrivate = { id -> id in app.obsilearn.ui.privateLessonIds(this) || courses.find(id)?.first?.let { inPrivateFolder(it) } == true }
         // Every lesson has a place in the library, so search, highlights and review work for all of them.
         appScope.launch { courses.state.collect { library.sync(lessonMetas()) } }
         // Only a show or course you removed takes its lessons out. A refresh never does.

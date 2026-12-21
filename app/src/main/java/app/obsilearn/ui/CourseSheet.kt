@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import app.obsi.core.folder.FolderShelf
 import app.obsi.core.folder.FolderTree
 import app.obsi.core.lock.PrivateMarks
+import app.obsi.core.lock.PrivateLock
 import app.obsi.core.ui.FolderPickPanel
 import app.obsi.core.obsidian.Sender
 import app.obsi.core.obsidian.VaultNotes
@@ -198,7 +199,8 @@ fun CourseSheet(courseId: String, onDismiss: () -> Unit, onNotice: (String, (() 
                             onHidden()
                         }
                         RowDivider()
-                        PrivateListRow("course", c.id) { onDismiss(); onHidden() }
+                        // Leaves the course page only when the course really leaves the lists (Private locked).
+                        PrivateListRow("course", c.id) { onDismiss(); if (PrivateMarks.isPrivate("course", c.id) && !PrivateLock.revealed.value) onHidden() }
                     }
                 }
                 "rename" -> TextStep("Rename", initial = c.title, saveLabel = "Rename", onBack = { back() }) { name ->
@@ -212,7 +214,8 @@ fun CourseSheet(courseId: String, onDismiss: () -> Unit, onNotice: (String, (() 
                     val podcast = isPodcast(app, c)
                     val space = if (podcast) app.podcastFolders else app.courseFolders
                     val records by FolderShelf.all.collectAsState()
-                    val marks by PrivateMarks.hidden.collectAsState()
+                    // A private folder is a place to move to only while Settings › Private is open.
+                    val marks by PrivateMarks.inLists.collectAsState()
                     val view = remember(data, records, marks) { app.folderView(podcast, data.courses, data.courses.map { it.id }, records, marks, false) }
                     val now = view.folderOf(c.id)
                     FolderPickPanel(

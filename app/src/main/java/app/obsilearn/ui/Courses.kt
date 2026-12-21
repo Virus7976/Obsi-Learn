@@ -181,8 +181,9 @@ fun rememberCourseListState(app: ObsiLearnApp, courses: List<Course>, byId: Map<
     val learn by app.learn.state.collectAsState()
     val data by app.courses.state.collectAsState()
     val scanning by app.courses.scanning.collectAsState()
-    val marks by PrivateMarks.hidden.collectAsState()
-    val hidden = remember(data, marks) { data.courses.filter { it.hidden && !isPodcast(app, it) && !app.inPrivateFolder(it) } }.notPrivate("course") { it.id }
+    // Private ones show while Settings › Private is open.
+    val marks by PrivateMarks.inLists.collectAsState()
+    val hidden = remember(data, marks) { data.courses.filter { it.hidden && !isPodcast(app, it) && !app.inPrivateFolder(it, marks) } }.notPrivate("course") { it.id }
     val records by FolderShelf.all.collectAsState()
     val unlocked by PrivateLock.unlocked.collectAsState()
     state.folders = remember(data, courses, records, marks, unlocked) { app.folderView(false, data.courses, courses.map { it.id }, records, marks, unlocked) }

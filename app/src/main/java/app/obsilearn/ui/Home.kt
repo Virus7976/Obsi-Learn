@@ -155,10 +155,10 @@ fun HomeScreen(
     var addInitial by remember { mutableStateOf<String?>(null) }
     val courseData by app.courses.state.collectAsState()
     // Podcasts have their own tab, so the Courses tab leaves them out.
-    // What sits in a private folder shows only in Settings › Private too.
-    val privateMarks by PrivateMarks.hidden.collectAsState()
-    val courseList = remember(courseData, privateMarks) { app.courses.courses.filter { !isPodcast(app, it) && !app.inPrivateFolder(it) } }.notPrivate("course") { it.id }
-    val shows = remember(courseData, privateMarks) { podcastShows(app).filterNot { app.inPrivateFolder(it.course) } }.notPrivate("course") { it.course.id }
+    // What sits in a private folder shows only in Settings › Private too, and here while it is open.
+    val privateMarks by PrivateMarks.inLists.collectAsState()
+    val courseList = remember(courseData, privateMarks) { app.courses.courses.filter { !isPodcast(app, it) && !app.inPrivateFolder(it, privateMarks) } }.notPrivate("course") { it.id }
+    val shows = remember(courseData, privateMarks) { podcastShows(app).filterNot { app.inPrivateFolder(it.course, privateMarks) } }.notPrivate("course") { it.course.id }
     // Podcasts sit in folders like courses do: the folder you are in, and the sheets it opens.
     val folderRecords by FolderShelf.all.collectAsState()
     val unlockedNow by PrivateLock.unlocked.collectAsState()

@@ -112,9 +112,10 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit) 
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val courseData by app.courses.state.collectAsState()
     // Courses, and every file of every course by its name, even one never opened.
-    val hiddenMarks by PrivateMarks.hidden.collectAsState()
+    // Private courses, and those in a private folder, are found only while Settings › Private is open.
+    val hiddenMarks by PrivateMarks.inLists.collectAsState()
     val named = remember(courseData, hiddenMarks) {
-        val cs = PrivateRules.shown(app.courses.courses, hiddenMarks, "course") { it.id }
+        val cs = PrivateRules.shown(app.courses.courses, hiddenMarks, "course") { it.id }.filterNot { app.inPrivateFolder(it, hiddenMarks) }
         cs.map { c -> Named(c.id, c.title, if (isPodcast(app, c)) "Podcast" else "${c.lessons.size} lessons") } to
             courseFiles(cs).map { f -> Named(f.lessonId, f.title, f.course.title + if (f.title != f.lessonTitle) " · " + f.lessonTitle else "", f.uri, f.ext) }
     }
