@@ -1,0 +1,3 @@
+- Settings › Updates lists your other Obsi apps with their versions, and "Update all Obsi apps" updates the ones that are behind.
+- It says "2 Obsi apps have updates" when others are behind. "Check all" looks again.
+- Updates install by themselves, with no prompt, after the first one (Android 12 and up).
