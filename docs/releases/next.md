@@ -21,3 +21,5 @@
 - A source being read shows a ring round its ⋮ on the Sources page.
 - Saving a file's audio for offline shows as a ring round Listen in the reading bar, even after the Listen sheet is closed.
 - After deleting a quote, Undo shows in the same notice as every other Undo.
+- The running-timer peek and the ⋮ button now read as one smooth capsule, with no faint line where they meet.
+- In the file reader, saving a file's audio for offline shows as a ring on ⋮ (where Listen is), inside the jobs ring.
