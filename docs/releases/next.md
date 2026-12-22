@@ -7,3 +7,7 @@
 - Settings › Updates › Obsi apps: when this app has an update, its row has an Update button. It no longer says "All Obsi apps are up to date" above an update.
 - Home screen widgets now match each other: the same grey as the other Obsi widgets, with this app's accent. Settings › Look › Widgets can switch to App colours.
 - When ObsiTime is tracking, the time pop-out now grows out of the ⋮ button as one shape. Between pop-outs, a thin ring in the task's colour stays round ⋮ (it fills once an hour). Hold ⋮ to bring the pop-out back.
+- While an update downloads, a thin ring round the Settings button on Home fills with its progress.
+- A small dot on the Settings button shows when a new version is out or downloaded and ready to install.
+- Settings: the Updates row shows the download as a ring with its percent, and says New when an update is ready to install.
+- Settings › Updates: tap the downloaded update's row to install it. The extra Install now button is gone.
