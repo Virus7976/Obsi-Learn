@@ -11,3 +11,6 @@
 - A small dot on the Settings button shows when a new version is out or downloaded and ready to install.
 - Settings: the Updates row shows the download as a ring with its percent, and says New when an update is ready to install.
 - Settings › Updates: tap the downloaded update's row to install it. The extra Install now button is gone.
+- Long jobs like making context no longer drop a card over the top of every screen. A thin ring round the ⋮ in the lesson player and the file reader fills as they go, and the top of the ⋮ menu says what is running.
+- If a job does not work, a short message says so once (the notification still has it).
+- Menus now grow out of the button you tapped and shrink back into it when they close.
