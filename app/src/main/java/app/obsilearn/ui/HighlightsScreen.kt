@@ -3,6 +3,7 @@ package app.obsilearn.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import app.obsilearn.data.CourseHighlights
 import androidx.compose.runtime.remember
 import app.obsi.core.data.Highlights
 import app.obsi.core.data.TranscriptDoc
@@ -10,13 +11,25 @@ import app.obsi.core.data.Transcripts
 import app.obsi.core.ui.HighlightSource
 import app.obsi.core.ui.HighlightsLibrary
 
-/** Every highlight in one place. The page itself is shared by every Obsi app, in obsi-core. */
+/**
+ * Every highlight in one place. The page itself is shared by every Obsi app, in obsi-core.
+ * With [courseId], only that course's highlights, lesson by lesson in the course's order.
+ */
 @Composable
-fun HighlightsScreen(onBack: () -> Unit) {
+fun HighlightsScreen(onBack: () -> Unit, courseId: String? = null) {
     val app = LocalApp.current
     val nav = LocalNav.current
+    val courses by app.courses.state.collectAsState()
+    val course = remember(courses, courseId) { courseId?.let { id -> courses.courses.firstOrNull { it.id == id } } }
+    // Each lesson's place in the course, for the order of the groups.
+    val lessonOrder = remember(course) { course?.let { CourseHighlights.order(it.lessons.map { l -> l.id }) } }
     // Highlights from private courses stay in Settings › Private.
-    val items = app.library.videos.collectAsState().value.shownLessons()
+    val all = app.library.videos.collectAsState().value.shownLessons()
+    // A course's lessons, and the files that sit with them, each with its place in the course.
+    val places = remember(all, lessonOrder) {
+        lessonOrder?.let { o -> all.mapNotNull { v -> CourseHighlights.placeOf(o, v.meta.id, v.meta.parent)?.let { v.meta.id to it } }.toMap() }
+    }
+    val items = remember(all, places) { if (places == null) all else all.filter { it.meta.id in places } }
     val sources = remember(items) { items.map { HighlightSource(it.meta.id, it.meta.title, it.meta.author, it.addedAt, it.highlights) } }
     HighlightsLibrary(
         onBack = onBack,
@@ -33,6 +46,13 @@ fun HighlightsScreen(onBack: () -> Unit) {
         onRestore = { id, h -> app.library.edit(id) { v -> v.copy(highlights = v.highlights + h) } },
         emptyHint = "Hold a word in a lesson or a file to highlight it. Everything you highlight or note shows up here.",
         canExport = true,
+        // Memorize puts a highlight into Review; Edit note, Tags and Colour change it here and in its note.
+        reviews = app.reviews,
+        onEdit = { id, hid, change ->
+            app.library.edit(id) { v -> v.copy(highlights = v.highlights.map { if (it.id == hid) change(it) else it }) }
+        },
+        title = course?.title ?: "Highlights",
+        order = places?.let { o -> { id: String -> o[id] ?: Int.MAX_VALUE } },
         // The text laid out as the reader lays it out, so the highlight's words are found in it: the transcript
         // for a lesson, the file's text for a file.
         context = { src, h ->

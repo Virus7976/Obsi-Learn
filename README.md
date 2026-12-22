@@ -69,6 +69,7 @@
 | **Web folder** | A web page that lists the files. |
 | **Podcast or feed** | An RSS or Atom feed with audio or video. |
 | **Video links** | Paste links to video or audio files. |
+| **Shared from any app** | Share video or audio files to ObsiLearn from a file app, a chat or a download app. Several at once become one course. |
 
 Any layout works: one folder of videos, a folder for each module, or a folder of many courses. Files that share a number (`03. Intro.mp4`, `03. Intro.pdf`) are one lesson. A subtitle file with the video's name is its transcript.
 
@@ -82,6 +83,7 @@ Any layout works: one folder of videos, a folder for each module, or a folder of
 | **Offline** | Save a lesson, a module or a whole course on the phone: the full video, or the sound only. Sound only is much smaller. |
 | **Listen with the screen off** | Lessons keep playing in the background and on the lock screen. |
 | **Speed** | Play faster or slower, from the player. |
+| **Skip quiet parts** | Jumps over pauses, so a lesson takes less time. |
 | **Files with the lesson** | PDFs, slides and pages that sit next to a lesson open from that lesson. |
 
 ### Transcripts

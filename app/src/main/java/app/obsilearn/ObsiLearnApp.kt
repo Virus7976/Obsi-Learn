@@ -133,6 +133,9 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
     /** A highlight picked in search: the reader scrolls to it when it opens. Video id and second. */
     val pendingSeek = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, Double>?>(null)
 
+    /** A course to open, like one just made from files shared in. The app opens it and clears it. */
+    val openCourseAsk = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+
     /** Set when the review reminder was tapped. The app opens Review and clears it. */
     val openReview = kotlinx.coroutines.flow.MutableStateFlow(false)
 
@@ -883,6 +886,47 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
         // Off the screen's thread: a scan that waits must never freeze the app.
         runCatching { courses.scan(sid) }
         app.obsilearn.data.Layout.id(sid, kept)
+    }
+
+    /**
+     * Several video or audio files shared in at once (from a file app, a chat, a download manager) become one new
+     * course, in the order of their names, named from what the names share. Each file is kept, or copied into the
+     * app when the app that sent it allows only a short look. Then the course opens.
+     */
+    fun addSharedCourse(uris: List<String>) {
+        appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            courses.awaitLoaded()
+            val files = uris.distinct().map { u ->
+                val uri = android.net.Uri.parse(u)
+                val name = runCatching {
+                    contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                }.getOrNull() ?: uri.lastPathSegment.orEmpty()
+                Triple(u, name, runCatching { contentResolver.getType(uri) }.getOrNull())
+            }
+            val playable = app.obsilearn.data.SharedCourse.ordered(files.filter { app.obsilearn.data.SharedCourse.playable(it.second, it.third) }) { it.second }
+            val left = files.size - playable.size
+            if (playable.isEmpty()) {
+                say(if (files.size == 1) "That file does not play. Share video or audio files." else "None of those files play. Share video or audio files.")
+                return@launch
+            }
+            val today = java.text.SimpleDateFormat("d MMM", java.util.Locale.getDefault()).format(java.util.Date())
+            val title = app.obsilearn.data.SharedCourse.name(playable.map { it.second }, "Shared $today")
+            val job = Jobs.start(this@ObsiLearnApp, "share-in", "Adding $title", "Adding ${playable.size} files")
+            val kept = playable.mapIndexed { i, f ->
+                job.step("Adding file ${i + 1} of ${playable.size}", i, playable.size)
+                keepLink(f.first)
+            }
+            val sid = "links-" + System.currentTimeMillis().toString(36)
+            courses.addSource(app.obsilearn.data.Source(sid, "links", title, kept.joinToString("\n"), addedAt = System.currentTimeMillis()))
+            runCatching { courses.scan(sid) }
+            job.done(if (left > 0) "Added ${playable.size} lessons. Left out $left that do not play." else "Added ${playable.size} lessons")
+            openCourseAsk.value = app.obsilearn.data.Layout.id(sid, "")
+        }
+    }
+
+    private fun say(text: String) = android.os.Handler(android.os.Looper.getMainLooper()).post {
+        android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_LONG).show()
     }
 
     /**

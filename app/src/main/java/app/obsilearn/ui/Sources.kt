@@ -111,7 +111,7 @@ private val kinds = listOf(
     Kind("hub", "Imperium PC hub", "The desktop hub on your PC", Icons.Rounded.Computer),
     Kind("web", "Web folder", "A web page that lists the files", Icons.Rounded.Language),
     Kind("feed", "Podcast or feed", "An RSS or Atom feed with audio or video", Icons.Rounded.Podcasts),
-    Kind("links", "Video links", "Paste links to video or audio files", Icons.Rounded.Link),
+    Kind("links", "Video links", "Paste links, or share files here from any app", Icons.Rounded.Link),
 )
 
 fun kindName(id: String) = kinds.firstOrNull { it.id == id }?.title ?: id
@@ -279,7 +279,7 @@ fun AddSourceSheet(onDismiss: () -> Unit, editing: Source? = null) {
                     ObsiField(text, { text = it }, "Links, one on each line", singleLine = false, minLines = 4)
                     PillButton(if (e != null) "Save" else "Add", {
                         add(Source(newId("links"), "links", name.ifBlank { "Links" }, text.trim(), addedAt = System.currentTimeMillis()))
-                    }, enabled = !busy && text.contains("http"))
+                    }, enabled = !busy && (text.contains("http") || text.contains("content:") || text.contains("file:")))
                 }
             }
         }

@@ -12,6 +12,7 @@ import app.obsi.core.link.*
 import app.obsi.core.share.*
 
 import android.content.Intent
+import androidx.core.content.IntentCompat
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -107,6 +108,16 @@ class MainActivity : ComponentActivity() {
      */
     private fun linkFrom(intent: Intent?): String? {
         intent ?: return null
+        // Several files shared at once: the video and audio ones become one course. One of them alone is like one file.
+        if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
+            val files = sharedFiles(intent)
+            when {
+                files.size == 1 -> return fileFrom(intent, android.net.Uri.parse(files[0]))
+                files.size > 1 -> (application as ObsiLearnApp).addSharedCourse(files)
+                else -> say("Could not open those files. Share them from a file app.")
+            }
+            return null
+        }
         // A file shared here (a video, a song, a PDF): a lesson, or handed to the app that opens it.
         if (intent.action == Intent.ACTION_SEND && intent.getStringExtra(Intent.EXTRA_TEXT).isNullOrBlank()) {
             @Suppress("DEPRECATION")
@@ -146,6 +157,17 @@ class MainActivity : ComponentActivity() {
             return null
         }
         return link
+    }
+
+    /** The files in a share of several, as content addresses. */
+    private fun sharedFiles(intent: Intent): List<String> {
+        val streams = IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, android.net.Uri::class.java).orEmpty()
+        // Some apps put the files only in the clip.
+        val clip = intent.clipData?.let { c -> (0 until c.itemCount).mapNotNull { c.getItemAt(it).uri } }.orEmpty()
+        return streams.ifEmpty { clip }
+            .filter { it.scheme == "content" || it.scheme == "file" }
+            .map { it.toString() }
+            .distinct()
     }
 
     private fun say(text: String) = android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_LONG).show()

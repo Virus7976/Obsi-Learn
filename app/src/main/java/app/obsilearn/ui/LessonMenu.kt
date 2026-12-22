@@ -201,11 +201,12 @@ internal fun ColumnScope.LessonMenuItems(
             val sleepAt by app.player.sleepAt.collectAsState()
             val loopWhole by app.player.loop.collectAsState()
             val loopPart by app.player.abLoop.collectAsState()
+            val skipQuiet by app.player.skipSilence.collectAsState()
             MenuItem(
                 text = { Text("Speed and sleep timer") },
                 leadingIcon = { Icon(Icons.Rounded.Speed, null) },
                 trailingIcon = {
-                    val bits = playbackSummary(ps.speed, sleepAt, loopWhole || loopPart != null, "lesson")
+                    val bits = playbackSummary(ps.speed, sleepAt, loopWhole || loopPart != null, "lesson", skipQuiet = skipQuiet)
                     if (bits.isNotEmpty()) Text(bits, color = scheme.primary)
                 },
                 onClick = { close(); onPlayback() },

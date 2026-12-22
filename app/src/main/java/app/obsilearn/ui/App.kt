@@ -61,6 +61,8 @@ class Nav(
     val openReview: () -> Unit = {},
     val openHighlights: () -> Unit = {},
     val openStats: () -> Unit = {},
+    /** The highlights of one course, lesson by lesson. */
+    val openCourseHighlights: (courseId: String) -> Unit = {},
 )
 
 val LocalNav = staticCompositionLocalOf<Nav> { error("Nav not provided") }
@@ -75,6 +77,7 @@ sealed interface Screen {
     data object Settings : Screen
     data object Review : Screen
     data object Highlights : Screen
+    data class CourseHighlights(val courseId: String) : Screen
     data object Stats : Screen
     data object Listen : Screen
     data class Template(val id: String) : Screen
@@ -145,6 +148,11 @@ fun AppRoot(app: ObsiLearnApp, incomingLink: String?, onLinkConsumed: () -> Unit
                     else -> toast("That lesson is still being added. Try again in a moment.")
                 }
             }
+            // Review's place in its session, held here so opening a card's lesson and coming back keeps it.
+            // A new session starts once Review is closed.
+            var reviewSession by remember { androidx.compose.runtime.mutableStateOf(app.obsi.core.ui.ReviewSessionState()) }
+            val inReview = Screen.Review in stack
+            LaunchedEffect(inReview) { if (!inReview) reviewSession = app.obsi.core.ui.ReviewSessionState() }
             val nav = remember {
                 Nav(
                     openVideo = { id ->
@@ -161,6 +169,7 @@ fun AppRoot(app: ObsiLearnApp, incomingLink: String?, onLinkConsumed: () -> Unit
                     openReview = { if (stack.last() != Screen.Review) stack.add(Screen.Review) },
                     openHighlights = { if (stack.last() != Screen.Highlights) stack.add(Screen.Highlights) },
                     openStats = { if (stack.last() != Screen.Stats) stack.add(Screen.Stats) },
+                    openCourseHighlights = { id -> push(Screen.CourseHighlights(id)) },
                 )
             }
 
@@ -172,6 +181,13 @@ fun AppRoot(app: ObsiLearnApp, incomingLink: String?, onLinkConsumed: () -> Unit
                 val id = app.addLink(link)
                 kotlinx.coroutines.delay(300)
                 nav.openVideo(id)
+            }
+            // Files shared in as a new course: it opens once it is ready.
+            val courseAsk by app.openCourseAsk.collectAsState()
+            androidx.compose.runtime.LaunchedEffect(courseAsk) {
+                val id = courseAsk ?: return@LaunchedEffect
+                app.openCourseAsk.value = null
+                nav.openCourse(id)
             }
             // A course tapped in Settings › Private.
             val privateAsk by PrivateUi.opening.collectAsState()
@@ -294,8 +310,9 @@ fun AppRoot(app: ObsiLearnApp, incomingLink: String?, onLinkConsumed: () -> Unit
                             stack.remove(Screen.Welcome)
                             if (app.courses.state.value.sources.isEmpty()) stack.add(Screen.Sources)
                         })
-                        Screen.Review -> ReviewScreen(onBack = { pop() })
+                        Screen.Review -> ReviewScreen(onBack = { pop() }, session = reviewSession)
                         Screen.Highlights -> HighlightsScreen(onBack = { pop() })
+                        is Screen.CourseHighlights -> HighlightsScreen(onBack = { if (stack.last() == screen) pop() }, courseId = screen.courseId)
                         Screen.Stats -> StatsScreen(onBack = { pop() })
                         Screen.Listen -> ListenSettingsScreen(onBack = { pop() })
                     }
@@ -320,6 +337,7 @@ private fun depth(s: Screen) = when (s) {
     Screen.Settings -> 1
     Screen.Review -> 1
     Screen.Highlights -> 1
+    is Screen.CourseHighlights -> 2
     Screen.Stats -> 1
     Screen.Listen -> 2
     is Screen.Template -> 2

@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Movie
@@ -69,6 +70,7 @@ import app.obsi.core.ui.SmoothSheet
 import app.obsi.core.ui.TextStep
 import app.obsilearn.ObsiLearnApp
 import app.obsilearn.data.Course
+import app.obsilearn.data.CourseHighlights
 import app.obsilearn.data.CourseLists
 import app.obsilearn.data.ProgressNotes
 import app.obsilearn.data.SavedVideo
@@ -118,6 +120,12 @@ fun CourseSheet(courseId: String, onDismiss: () -> Unit, onNotice: (String, (() 
     val byId = remember(videos) { videos.associateBy { it.meta.id } }
     val p = remember(c, byId) { progressOf(c, byId) }
     val ids = remember(c) { c.lessons.map { it.id } }
+    // Highlights in the course's lessons and in the files that sit with them.
+    val highlightCount = remember(ids, videos) {
+        val order = CourseHighlights.order(ids)
+        videos.sumOf { v -> if (CourseHighlights.placeOf(order, v.meta.id, v.meta.parent) != null) v.highlights.size else 0 }
+    }
+    val nav = LocalNav.current
     val round = (allRounds[courseId]?.current ?: 1) + 1
     var step by remember(courseId) { mutableStateOf<String?>(null) }
     // A step opened from More goes back to More; one opened from the first page goes back there.
@@ -155,6 +163,13 @@ fun CourseSheet(courseId: String, onDismiss: () -> Unit, onNotice: (String, (() 
                                 val undo = app.setDoneWithUndo(ids, !all)
                                 onDismiss()
                                 onNotice(doneWords(ids.size, !all), undo)
+                            }
+                        }
+                        if (highlightCount > 0) {
+                            RowDivider()
+                            ListRow(Icons.Rounded.FormatQuote, "Highlights", subtitle = CourseHighlights.count(highlightCount)) {
+                                onDismiss()
+                                nav.openCourseHighlights(c.id)
                             }
                         }
                         RowDivider()
