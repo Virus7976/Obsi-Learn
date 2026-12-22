@@ -18,6 +18,9 @@ import app.obsi.core.ui.RowAction
 import app.obsi.core.ui.SheetHeader
 import app.obsi.core.ui.SmoothSheet
 import app.obsi.core.ui.Space
+import app.obsi.core.ui.StateRing
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.combinedClickable
 import app.obsi.core.data.Omni
 import app.obsi.core.data.readWhen
@@ -492,9 +495,9 @@ fun SourcesScreen(onBack: () -> Unit) {
                         ) {
                             ListRow(
                                 s.name,
+                                // Reading it shows as a ring round its menu (below), so the line keeps saying what it is.
                                 when {
-                                    s.id in scanning -> readingWords(found[s.id])
-                                    err != null -> err
+                                    err != null && s.id !in scanning -> err
                                     else -> facts + (app.courses.lastRead(s.id).takeIf { it > 0 }?.let { " · read " + readWhen(it).replaceFirstChar { c -> c.lowercase() } } ?: "")
                                 },
                                 icon = kindIcon(s.kind),
@@ -502,7 +505,12 @@ fun SourcesScreen(onBack: () -> Unit) {
                             ) {
                                 if (err != null && s.id !in scanning) RowAction(if (lost) "Pick again" else "Try again", { if (lost) pickAgain(s) else read(s) })
                                 Box {
-                                    IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Choices for ${s.name}") }
+                                    val readingNow = s.id in scanning
+                                    StateRing(
+                                        visible = readingNow, progress = null,
+                                    ) {
+                                        IconButton(modifier = Modifier.semantics { if (readingNow) stateDescription = readingWords(found[s.id]) }, onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Choices for ${s.name}") }
+                                    }
                                     DrawerMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                         SourceMenuRow("Read again", Icons.Rounded.Refresh, enabled = s.id !in scanning) { menu = false; read(s) }
                                         if (s.kind == "folder") SourceMenuRow("Pick the folder again", Icons.Rounded.Folder) { menu = false; pickAgain(s) }

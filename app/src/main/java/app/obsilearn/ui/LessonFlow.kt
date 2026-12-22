@@ -82,6 +82,7 @@ import app.obsi.core.ui.VolumePageTurns
 import app.obsi.core.ui.ReaderBrightness
 import app.obsi.core.ui.TextToolsSheets
 import app.obsi.core.ui.openInBrowser
+import app.obsi.core.ui.listenSaveProgress
 import app.obsi.core.ui.rememberPictures
 import app.obsi.core.ui.rememberPageListen
 import app.obsi.core.ui.PageListenPlayer
@@ -423,6 +424,7 @@ fun DocTextReader(itemId: String, built: ArticleDoc.Built, note: String, tools: 
                 clipped = item.clippedAt > 0,
                 unsaved = item.highlights.count { it.createdAt > item.clippedAt },
                 onClip = { showSave = true },
+                listenSaving = listenSaveProgress(listen.readyDoc?.id),
             ) }
             FileHighlightBar(itemId, editingId, { editingId = null }, snackbar)
         }

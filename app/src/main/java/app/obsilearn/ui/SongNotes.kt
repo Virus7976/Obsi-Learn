@@ -1,7 +1,5 @@
 package app.obsilearn.ui
 
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -9,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import app.obsilearn.data.SavedVideo
+import app.obsi.core.ui.FillButton
 import app.obsi.core.player.SongNotes as SharedSongNotes
 
 /**
@@ -31,11 +30,11 @@ fun SongNotes(video: SavedVideo, failure: String?, now: () -> Double, onSeek: (D
     ) {
         val working by app.transcriber.progress.collectAsState()
         val p = working[video.meta.id]
-        if (p == null) FilledTonalButton(onClick = { app.transcriber.start(listOf(video.meta.id)) }, shapes = ButtonDefaults.shapes()) { Text("Make a transcript") }
-        else Text(
-            if (p < 0f) "Waiting to make the transcript…" else "Making the transcript: ${(p * 100).toInt()}%",
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
-        )
+        // The button stays while it works: how far it got fills it, and it cannot be tapped twice.
+        FillButton(
+            onClick = { app.transcriber.start(listOf(video.meta.id)) },
+            working = p != null, progress = p?.takeIf { it >= 0f }, workingSaid = "Making the transcript",
+        ) { Text(if (p == null) "Make a transcript" else "Making the transcript") }
         // Why the last try to make one failed, under the button.
         val failedNow by app.transcriber.failed.collectAsState()
         val why = failedNow[video.meta.id]

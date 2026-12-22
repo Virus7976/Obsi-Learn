@@ -80,6 +80,7 @@ import app.obsi.core.ui.BackRow
 import app.obsi.core.ui.SortChip
 import app.obsi.core.ui.SortChoice
 import app.obsi.core.ui.ValueRing
+import app.obsi.core.ui.StateRing
 import app.obsi.core.ui.EmptyState
 import app.obsi.core.ui.Radius
 import app.obsi.core.ui.DrawerMenu
@@ -102,6 +103,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -408,6 +411,7 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
     val writing by app.transcriber.progress.collectAsState()
     val made by app.transcriber.done.collectAsState()
     val scanning by app.courses.scanning.collectAsState()
+    val indexing by app.indexing.collectAsState()
     val allRounds by app.rounds.state.collectAsState()
     val rounds = allRounds[courseId] ?: CourseRounds()
     val course = data.courses.firstOrNull { it.id == courseId }
@@ -485,11 +489,22 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
             Text(course.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (course.lessons.size > 8) IconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) query = "" }) { Icon(Icons.Rounded.Search, "Find a lesson") }
             Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
+                // Work this menu started shows round its button: reading the source (no amount), reading the
+                // files, and the course's transcripts.
+                val reading = course.sourceId in scanning
+                val jobs = listOfNotNull(indexing[course.id]) + ids.mapNotNull { writing[it] }
+                StateRing(
+                    visible = reading || jobs.isNotEmpty(), progress = if (jobs.isEmpty()) null else ringOf(jobs),
+                ) {
+                    IconButton(modifier = Modifier.semantics {
+                            if (reading) stateDescription = "Reading the source"
+                            else if (jobs.isNotEmpty()) stateDescription = "Working, ${(ringOf(jobs) * 100).toInt()}%"
+                        }, onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
+                }
                 DrawerMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     MenuRow("Course options", Icons.Rounded.Tune) { menu = false; sheet = true }
                     MenuRow("Make all transcripts", Icons.Rounded.Subtitles) { menu = false; app.transcriber.start(ids) }
-                    MenuRow("Make files searchable", Icons.Rounded.Search) { menu = false; say("Reading the course files…"); app.indexFiles(course.id) { say(it) } }
+                    MenuRow("Make files searchable", Icons.Rounded.Search) { menu = false; app.indexFiles(course.id) { say(it) } }
                     MenuRow("Read the source again", Icons.Rounded.Refresh) { menu = false; app.rescan(course.sourceId) { say(it) } }
                 }
             }
@@ -515,7 +530,6 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
                                     (if (offlineCount > 0) " · $offlineCount offline" else ""),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            if (course.sourceId in scanning) Text("Reading the source…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                     LinearProgressIndicator(progress = { p.fraction }, modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape), drawStopIndicator = {})
@@ -690,6 +704,9 @@ private fun roundDate(ms: Long): String =
     java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
         .format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy"))
 
+/** One ring for many jobs: their mean, with one still waiting (negative) counted as not started. */
+private fun ringOf(jobs: List<Float>): Float = if (jobs.isEmpty()) 0f else jobs.sumOf { it.coerceIn(0f, 1f).toDouble() }.toFloat() / jobs.size
+
 @Composable
 private fun MenuRow(text: String, icon: ImageVector, onClick: () -> Unit) =
     MenuItem(text = { Text(text) }, leadingIcon = { Icon(icon, null) }, onClick = onClick)
@@ -706,6 +723,7 @@ private fun ModuleHeader(
     var menu by remember { mutableStateOf(false) }
     val ids = m.lessons.map { it.id }
     val done = ids.count { byId[it]?.done == true }
+    val saving by app.offline.progress.collectAsState()
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(start = 20.dp, end = 4.dp, top = 14.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -718,7 +736,13 @@ private fun ModuleHeader(
             )
         }
         if (ids.isNotEmpty()) Box {
-            IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Module options") }
+            // The module's lessons being saved for offline: one ring round its menu, which started them.
+            val saves = ids.mapNotNull { saving[it] }
+            StateRing(
+                visible = saves.isNotEmpty(), progress = ringOf(saves),
+            ) {
+                IconButton(modifier = Modifier.semantics { if (saves.isNotEmpty()) stateDescription = "Saving, ${(ringOf(saves) * 100).toInt()}%" }, onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Module options") }
+            }
             DrawerMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 MenuRow(if (done == ids.size) "Mark module not done" else "Mark module done", Icons.Rounded.CheckCircle) {
                     menu = false; onDone(ids, done != ids.size)
@@ -785,8 +809,6 @@ private fun LessonRow(
                 }
                 if (l.kind == "audio") add("Audio")
                 if (offlineMode == "video" || offlineMode == "files") add("Offline") else if (offlineMode == "audio") add("Offline audio")
-                if (saving != null) add(if (saving < 0) "Waiting to save" else "Saving ${(saving * 100).toInt()}%")
-                if (writing != null) add(if (writing < 0) "Waiting for transcript" else "Transcript ${(writing * 100).toInt()}%")
                 val n = v?.highlights?.size ?: 0
                 if (n > 0) add("$n highlight" + if (n == 1) "" else "s")
                 if (watched > 1) add("Watched $watched times")
@@ -801,7 +823,18 @@ private fun LessonRow(
             )
         }
         if (!selecting) Box {
-            IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Lesson options") }
+            // Saving or a transcript going on shows as a ring round the menu that started it, not as words.
+            val work = saving ?: writing
+            StateRing(
+                visible = work != null, progress = work?.coerceAtLeast(0f),
+            ) {
+                IconButton(modifier = Modifier.semantics {
+                        when {
+                            saving != null -> stateDescription = if (saving < 0) "Waiting to save" else "Saving, ${(saving * 100).toInt()}%"
+                            writing != null -> stateDescription = if (writing < 0) "Waiting for transcript" else "Transcript, ${(writing * 100).toInt()}%"
+                        }
+                    }, onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Lesson options") }
+            }
             DrawerMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 MenuRow("Note, tags, queue", Icons.Rounded.Sell) { menu = false; onMore() }
                 if (l.media.isBlank() && (l.page.isNotBlank() || l.resources.isNotEmpty())) {
