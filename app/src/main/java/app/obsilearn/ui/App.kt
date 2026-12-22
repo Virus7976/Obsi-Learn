@@ -304,8 +304,8 @@ fun AppRoot(app: ObsiLearnApp, incomingLink: String?, onLinkConsumed: () -> Unit
                 }
             }
             }
-            // Long jobs, like making context, show over every screen while they run.
-            JobsBar()
+            // Long jobs show as a ring round the reader's ⋮. This asks for the notification permission and says when one fails.
+            JobsWatch()
         }
     }
 }

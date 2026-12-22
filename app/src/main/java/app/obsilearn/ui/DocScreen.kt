@@ -263,7 +263,8 @@ fun DocScreen(req: DocRequest, onBack: () -> Unit) {
                 if (canFind) IconButton(onClick = { tools.searching = !tools.searching }) { Icon(Icons.Rounded.Search, "Find in this file") }
                 var more by remember { mutableStateOf(false) }
                 Box {
-                    IconButton(onClick = { more = true }) { Icon(Icons.Rounded.MoreVert, "More") }
+                    // A long job, like making context, shows as a ring round ⋮; the menu says what it is.
+                    app.obsi.core.ui.JobsRing { IconButton(onClick = { more = true }) { Icon(Icons.Rounded.MoreVert, "More") } }
                     DrawerMenu(expanded = more, onDismissRequest = { more = false }, shape = RoundedCornerShape(24.dp)) {
                         val listen = tools.listen
                         val quick = listOfNotNull(
