@@ -1,2 +1,3 @@
 - Quick notes pull from GitSync before writing and push after, so a note written on the phone no longer clashes with the computer's copy.
 - A sync conflict in a daily note's time lines is merged by itself when a quick note is written into that note.
+- Fewer false "Not synced" notices: the app waits longer for GitSync, asks once more by itself, and only shows the notice when GitSync has not synced for 30 minutes.
