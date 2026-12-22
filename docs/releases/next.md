@@ -4,3 +4,4 @@
 - Fewer notifications: "Syncing…" and "Synced" show only when you tap Sync now; automatic syncs stay silent unless they fail.
 - The daily highlight widget has a New highlight button: tap it for another one, from every Obsi app.
 - Home screen widgets follow the phone's light or dark, like your other widgets. Before, a dark app setting kept them black.
+- Settings › Updates › Obsi apps: when this app has an update, its row has an Update button. It no longer says "All Obsi apps are up to date" above an update.
