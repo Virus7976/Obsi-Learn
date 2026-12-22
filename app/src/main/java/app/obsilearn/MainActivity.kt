@@ -107,11 +107,22 @@ class MainActivity : ComponentActivity() {
      */
     private fun linkFrom(intent: Intent?): String? {
         intent ?: return null
+        // A file shared here (a video, a song, a PDF): a lesson, or handed to the app that opens it.
+        if (intent.action == Intent.ACTION_SEND && intent.getStringExtra(Intent.EXTRA_TEXT).isNullOrBlank()) {
+            @Suppress("DEPRECATION")
+            val stream = (intent.getParcelableExtra(Intent.EXTRA_STREAM) as? android.net.Uri) ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+            if (stream != null) return fileFrom(intent, stream)
+        }
         val text = when (intent.action) {
             Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
             Intent.ACTION_VIEW -> intent.dataString
             else -> null
         } ?: return null
+        // A podcast (its feed, or its Apple Podcasts or Overcast page): follow the show.
+        Links.firstLink(text)?.let { MediaRoute.podcast(it) }?.let { show ->
+            IncomingFeed.follow(application as ObsiLearnApp, show)
+            return null
+        }
         val uri = android.net.Uri.parse(text.trim())
         if (uri.scheme.equals(Links.LEARN, ignoreCase = true)) {
             // obsilearn://lesson/<id>?t=, obsilearn://file/<id>?t= (what notes hold) or obsilearn://open?id=<id>&t=.
@@ -138,6 +149,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun say(text: String) = android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_LONG).show()
+
+    /** A shared file: video and audio become a lesson. A book or document goes to ObsiRead. */
+    private fun fileFrom(intent: Intent, uri: android.net.Uri): String? {
+        val mime = Links.fileType(this, intent, uri)
+        val name = Links.fileName(this, uri)
+        if (Links.routeFile(this, intent, uri, mime, name)) { routedAway = true; return null }
+        val to = MediaRoute.forFile(mime, name)
+        if (to == app.obsi.core.ObsiApp.Read) { say("That is a document. ObsiRead opens documents. Get ObsiRead to read it."); return null }
+        if (uri.scheme != "content") { say("Could not open that file. Share it from a file app."); return null }
+        return uri.toString()
+    }
 
     /** Another Obsi app asked to open one of our videos, at a highlight. */
     private fun openFrom(intent: Intent?) {

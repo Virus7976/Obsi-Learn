@@ -60,12 +60,22 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="obsilearn" />
             </intent-filter>
-            <!-- A video file opened from a file app plays as a lesson. -->
+            <!-- A video or audio file opened from a file app plays as a lesson. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="content" />
                 <data android:mimeType="video/*" />
+                <data android:mimeType="audio/*" />
+            </intent-filter>
+            <!-- A video or audio file shared here becomes a lesson. A book or PDF goes on to ObsiRead. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="application/epub+zip" />
             </intent-filter>
         </activity>
 
