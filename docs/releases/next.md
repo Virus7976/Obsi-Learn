@@ -23,3 +23,6 @@
 - After deleting a quote, Undo shows in the same notice as every other Undo.
 - The running-timer peek and the ⋮ button now read as one smooth capsule, with no faint line where they meet.
 - In the file reader, saving a file's audio for offline shows as a ring on ⋮ (where Listen is), inside the jobs ring.
+- The Add sheet grows out of the Add button and shrinks back into it when it closes.
+- The update sheet grows out of the Settings button, where the update dot is.
+- A long job you started elsewhere, like linking past items, now shows as a ring on the Settings button on Home. An update download still wins the ring.
