@@ -2,3 +2,4 @@
 - A sync conflict in a daily note's time lines is merged by itself when a quick note is written into that note.
 - Fewer false "Not synced" notices: the app waits longer for GitSync, asks once more by itself, and only shows the notice when GitSync has not synced for 30 minutes.
 - Fewer notifications: "Syncing…" and "Synced" show only when you tap Sync now; automatic syncs stay silent unless they fail.
+- The daily highlight widget has a New highlight button: tap it for another one, from every Obsi app.
