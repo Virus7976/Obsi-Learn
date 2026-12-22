@@ -14,3 +14,10 @@
 - Long jobs like making context no longer drop a card over the top of every screen. A thin ring round the ⋮ in the lesson player and the file reader fills as they go, and the top of the ⋮ menu says what is running.
 - If a job does not work, a short message says so once (the notification still has it).
 - Menus now grow out of the button you tapped and shrink back into it when they close.
+- Saving a lesson or making its transcript shows as a ring round the lesson ⋮, not as a percent in the line.
+- Saving a module shows as a ring round the module ⋮.
+- Make all transcripts, Make files searchable and Read the source again show a ring round the course ⋮ while they run.
+- The Make a transcript button stays and fills up as it works.
+- A source being read shows a ring round its ⋮ on the Sources page.
+- Saving a file's audio for offline shows as a ring round Listen in the reading bar, even after the Listen sheet is closed.
+- After deleting a quote, Undo shows in the same notice as every other Undo.
