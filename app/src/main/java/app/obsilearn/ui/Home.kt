@@ -334,7 +334,9 @@ fun HomeScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(end = 12.dp)) {
                         RoundButton(Icons.Rounded.Add, "Add a course") { addOpen = true }
                         if (visibleTabs.size <= 1) RoundButton(Icons.Rounded.Search, "Search everything") { searchOpen = true }
-                        RoundButton(Icons.Rounded.Settings, "Settings", onSettings)
+                        // A ring while an update downloads, a dot when one is out or ready to install.
+                        val mark = rememberUpdateMark()
+                        RoundButton(Icons.Rounded.Settings, "Settings", progress = mark.progress, ring = mark.ring, badge = mark.badge, onClick = onSettings)
                     }
                 }
             }
@@ -560,14 +562,6 @@ private fun NowPlayingBar(modifier: Modifier, onOpen: (String) -> Unit) {
     ) {
         // A video is a wide picture. A circle would cut most of it away.
         LessonArt(nowId, Modifier.height(40.dp).aspectRatio(16 / 9f).clip(RoundedCornerShape(20.dp)))
-    }
-}
-
-/** A small round button at the top of a page. */
-@Composable
-private fun RoundButton(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, onClick: () -> Unit) {
-    Surface(onClick = onClick, modifier = Modifier.size(40.dp), shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Box(contentAlignment = Alignment.Center) { Icon(icon, description, Modifier.size(22.dp)) }
     }
 }
 
