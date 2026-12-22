@@ -1,5 +1,6 @@
 package app.obsilearn.ui
 
+import app.obsi.core.ui.JobsRing
 import app.obsi.core.doc.PdfTextDoc
 import app.obsi.core.data.ReadCounter
 import app.obsi.core.data.readTimes
@@ -264,7 +265,7 @@ fun DocScreen(req: DocRequest, onBack: () -> Unit) {
                 var more by remember { mutableStateOf(false) }
                 Box {
                     // A long job, like making context, shows as a ring round ⋮; the menu says what it is.
-                    app.obsi.core.ui.JobsRing { IconButton(onClick = { more = true }) { Icon(Icons.Rounded.MoreVert, "More") } }
+                    JobsRing { IconButton(onClick = { more = true }) { Icon(Icons.Rounded.MoreVert, "More") } }
                     DrawerMenu(expanded = more, onDismissRequest = { more = false }, shape = RoundedCornerShape(24.dp)) {
                         val listen = tools.listen
                         val quick = listOfNotNull(
