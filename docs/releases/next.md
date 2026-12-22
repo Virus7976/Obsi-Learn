@@ -3,3 +3,4 @@
 - Fewer false "Not synced" notices: the app waits longer for GitSync, asks once more by itself, and only shows the notice when GitSync has not synced for 30 minutes.
 - Fewer notifications: "Syncing…" and "Synced" show only when you tap Sync now; automatic syncs stay silent unless they fail.
 - The daily highlight widget has a New highlight button: tap it for another one, from every Obsi app.
+- Home screen widgets follow the phone's light or dark, like your other widgets. Before, a dark app setting kept them black.
