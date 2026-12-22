@@ -6,3 +6,4 @@
 - Home screen widgets follow the phone's light or dark, like your other widgets. Before, a dark app setting kept them black.
 - Settings › Updates › Obsi apps: when this app has an update, its row has an Update button. It no longer says "All Obsi apps are up to date" above an update.
 - Home screen widgets now match each other: the same grey as the other Obsi widgets, with this app's accent. Settings › Look › Widgets can switch to App colours.
+- When ObsiTime is tracking, the time pop-out now grows out of the ⋮ button as one shape. Between pop-outs, a thin ring in the task's colour stays round ⋮ (it fills once an hour). Hold ⋮ to bring the pop-out back.
