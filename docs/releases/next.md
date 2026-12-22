@@ -29,3 +29,6 @@
 - "Back to now" no longer floats over the transcript. A small round badge on the corner of the play button takes you back; play still plays and pauses.
 - "Back to 0:42" after a far jump is the same badge on the play button, with a replay arrow. In text only it sits on the leave full screen button.
 - Holding a swipe on the tab bar now shows the app it goes to on the bar itself, not in a black pill above it.
+- Share a podcast link (Apple Podcasts, Overcast or a show's feed) to any Obsi app and ObsiLearn follows the show.
+- Share a video or audio file to ObsiLearn and it becomes a lesson. Audio files open from a file app too.
+- Share a PDF or EPUB to ObsiLearn and it opens in ObsiRead.
