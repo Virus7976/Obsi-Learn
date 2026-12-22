@@ -26,3 +26,6 @@
 - The Add sheet grows out of the Add button and shrinks back into it when it closes.
 - The update sheet grows out of the Settings button, where the update dot is.
 - A long job you started elsewhere, like linking past items, now shows as a ring on the Settings button on Home. An update download still wins the ring.
+- "Back to now" no longer floats over the transcript. A small round badge on the corner of the play button takes you back; play still plays and pauses.
+- "Back to 0:42" after a far jump is the same badge on the play button, with a replay arrow. In text only it sits on the leave full screen button.
+- Holding a swipe on the tab bar now shows the app it goes to on the bar itself, not in a black pill above it.
