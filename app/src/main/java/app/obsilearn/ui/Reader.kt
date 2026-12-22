@@ -509,6 +509,30 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
         if (captionLines.isEmpty()) null else ({ LessonSteps.captionAt(captionLines, ps.value.positionSec) })
     }
 
+    // The way back to what plays lives on the play button as a small badge (and on the full screen button
+    // in text only), never as a pill over the text.
+    // It only offers Back to now when the spoken word is out of sight. Scrolled away, but still looking at it, there is nothing to go back to.
+    var wordOffScreen by remember { mutableStateOf(true) }
+    LaunchedEffect(away) {
+        while (away) {
+            wordOffScreen = tview?.isVisible(activeWord)?.not() ?: true
+            delay(250)
+        }
+    }
+    val offerNow = away && wordOffScreen && settings.autoScroll && editingId == null && !pictureOnly
+    var lastJump by remember { mutableStateOf(0.0) }
+    jumpedFrom?.let { lastJump = it }
+    val backTo: BackTo? = when {
+        offerNow -> BackTo("Back to now", Icons.Rounded.MyLocation) { tview?.resync(activeWord); away = false }
+        jumpedFrom != null && editingId == null && !pictureOnly -> BackTo("Back to ${Transcripts.formatTime(lastJump)}", Icons.Rounded.Replay) {
+            val to = lastJump
+            jumpedFrom = null
+            app.player.seekTo(to)
+            doc?.wordAtTime(to)?.takeIf { it >= 0 }?.let { tview?.resync(it) }
+        }
+        else -> null
+    }
+
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             Spacer(Modifier.height(if (immersive) 28.dp else if (pictureOnly) 0.dp else WindowInsets.statusBars.asPaddingValues().calculateTopPadding()))
@@ -530,6 +554,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                 // "Track Learning/<course>?" once. Nothing when ObsiTime is not on the phone.
                 timeSuggest = if (playing) TimeClient.suggestion("Learning", courseName.ifBlank { video.meta.title }, null) else null,
                 peekBusy = searching || editingId != null,
+                backTo = backTo,
             ) {
                 // Quick buttons you pick, then one row per group. See LessonMenu.kt.
                 val watching = ps.value.videoOn
@@ -792,42 +817,6 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
             }
         }
 
-        // Shows whenever you have scrolled away from the spot that is being read.
-        val bottomGap by androidx.compose.animation.core.animateDpAsState(
-            if (!headerHidden && !barsOff && editingId == null) 76.dp else 16.dp, spring(1f, 500f), label = "syncGap",
-        )
-        // It only shows when the spoken word is out of sight. Scrolled away, but still looking at it, there is nothing to go back to.
-        var wordOffScreen by remember { mutableStateOf(true) }
-        LaunchedEffect(away) {
-            while (away) {
-                wordOffScreen = tview?.isVisible(activeWord)?.not() ?: true
-                delay(250)
-            }
-        }
-        val offerNow = away && wordOffScreen && settings.autoScroll && editingId == null && !pictureOnly
-        AnimatedVisibility(
-            visible = offerNow,
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = bottomGap),
-            enter = fadeIn() + androidx.compose.animation.scaleIn(initialScale = 0.85f),
-            exit = fadeOut() + androidx.compose.animation.scaleOut(targetScale = 0.85f),
-        ) {
-            FloatingPill(Icons.Rounded.MyLocation, "Back to now") { tview?.resync(activeWord); away = false }
-        }
-        var lastJump by remember { mutableStateOf(0.0) }
-        jumpedFrom?.let { lastJump = it }
-        AnimatedVisibility(
-            visible = jumpedFrom != null && !offerNow && editingId == null && !pictureOnly,
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = bottomGap),
-            enter = fadeIn() + androidx.compose.animation.scaleIn(initialScale = 0.85f),
-            exit = fadeOut() + androidx.compose.animation.scaleOut(targetScale = 0.85f),
-        ) {
-            FloatingPill(Icons.Rounded.Replay, "Back to ${Transcripts.formatTime(lastJump)}") {
-                val to = lastJump
-                jumpedFrom = null
-                app.player.seekTo(to)
-                doc?.wordAtTime(to)?.takeIf { it >= 0 }?.let { tview?.resync(it) }
-            }
-        }
 
         // The only control left in full screen. It is faint, so it does not pull the eye from the text.
         AnimatedVisibility(
@@ -835,8 +824,11 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
             modifier = Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.displayCutout).padding(top = 6.dp, end = 6.dp),
             enter = fadeIn(), exit = fadeOut(),
         ) {
-            IconButton(onClick = { immersive = false }) {
-                Icon(Icons.Rounded.FullscreenExit, "Leave full screen", tint = scheme.onSurface.copy(alpha = 0.35f))
+            // Text only has no play button, so the way back rides on this one.
+            CornerBadge(backTo, corner = Alignment.BottomStart, out = (-8).dp) {
+                IconButton(onClick = { immersive = false }) {
+                    Icon(Icons.Rounded.FullscreenExit, "Leave full screen", tint = scheme.onSurface.copy(alpha = 0.35f))
+                }
             }
         }
 
@@ -964,18 +956,6 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                 )
                 Text(video.meta.description.trim(), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
             }
-        }
-    }
-}
-
-/** A small button that floats over the text. It casts a shadow, so it never reads as part of the page. */
-@Composable
-private fun FloatingPill(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
-    Surface(onClick = onClick, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest, shadowElevation = 6.dp) {
-        Row(Modifier.padding(start = 14.dp, end = 18.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.width(8.dp))
-            Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
         }
     }
 }
