@@ -6,6 +6,7 @@ import app.obsi.core.widget.WidgetActions
 import app.obsi.core.ui.WhatsNewAfterUpdate
 import app.obsi.core.ui.ObsiOnLeave
 import androidx.compose.runtime.LaunchedEffect
+import app.obsi.core.ui.ReviewSessionState
 import app.obsi.core.ui.Onboarding as ObsiOnboarding
 
 import app.obsi.core.data.Transcripts
@@ -150,9 +151,9 @@ fun AppRoot(app: ObsiLearnApp, incomingLink: String?, onLinkConsumed: () -> Unit
             }
             // Review's place in its session, held here so opening a card's lesson and coming back keeps it.
             // A new session starts once Review is closed.
-            var reviewSession by remember { androidx.compose.runtime.mutableStateOf(app.obsi.core.ui.ReviewSessionState()) }
+            var reviewSession by remember { androidx.compose.runtime.mutableStateOf(ReviewSessionState()) }
             val inReview = Screen.Review in stack
-            LaunchedEffect(inReview) { if (!inReview) reviewSession = app.obsi.core.ui.ReviewSessionState() }
+            LaunchedEffect(inReview) { if (!inReview) reviewSession = ReviewSessionState() }
             val nav = remember {
                 Nav(
                     openVideo = { id ->

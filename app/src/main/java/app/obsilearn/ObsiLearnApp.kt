@@ -23,6 +23,9 @@ import app.obsi.core.share.*
 
 import android.app.Application
 import app.obsilearn.data.Library
+import app.obsilearn.data.Layout
+import app.obsilearn.data.SharedCourse
+import app.obsilearn.data.Source
 import app.obsilearn.data.SourceErrors
 import app.obsilearn.data.fraction
 import app.obsi.core.data.PlayQueue
@@ -904,24 +907,24 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
                 }.getOrNull() ?: uri.lastPathSegment.orEmpty()
                 Triple(u, name, runCatching { contentResolver.getType(uri) }.getOrNull())
             }
-            val playable = app.obsilearn.data.SharedCourse.ordered(files.filter { app.obsilearn.data.SharedCourse.playable(it.second, it.third) }) { it.second }
+            val playable = SharedCourse.ordered(files.filter { SharedCourse.playable(it.second, it.third) }) { it.second }
             val left = files.size - playable.size
             if (playable.isEmpty()) {
                 say(if (files.size == 1) "That file does not play. Share video or audio files." else "None of those files play. Share video or audio files.")
                 return@launch
             }
             val today = java.text.SimpleDateFormat("d MMM", java.util.Locale.getDefault()).format(java.util.Date())
-            val title = app.obsilearn.data.SharedCourse.name(playable.map { it.second }, "Shared $today")
+            val title = SharedCourse.name(playable.map { it.second }, "Shared $today")
             val job = Jobs.start(this@ObsiLearnApp, "share-in", "Adding $title", "Adding ${playable.size} files")
             val kept = playable.mapIndexed { i, f ->
                 job.step("Adding file ${i + 1} of ${playable.size}", i, playable.size)
                 keepLink(f.first)
             }
             val sid = "links-" + System.currentTimeMillis().toString(36)
-            courses.addSource(app.obsilearn.data.Source(sid, "links", title, kept.joinToString("\n"), addedAt = System.currentTimeMillis()))
+            courses.addSource(Source(sid, "links", title, kept.joinToString("\n"), addedAt = System.currentTimeMillis()))
             runCatching { courses.scan(sid) }
             job.done(if (left > 0) "Added ${playable.size} lessons. Left out $left that do not play." else "Added ${playable.size} lessons")
-            openCourseAsk.value = app.obsilearn.data.Layout.id(sid, "")
+            openCourseAsk.value = Layout.id(sid, "")
         }
     }
 
