@@ -32,3 +32,11 @@
 - Share a podcast link (Apple Podcasts, Overcast or a show's feed) to any Obsi app and ObsiLearn follows the show.
 - Share a video or audio file to ObsiLearn and it becomes a lesson. Audio files open from a file app too.
 - Share a PDF or EPUB to ObsiLearn and it opens in ObsiRead.
+- Share several video or audio files to ObsiLearn at once (from a file app, a chat, a download app) and they become one new course, in the order of their names, named from what the names share.
+- A course made this way shows as a ring on Home while its files are added, then opens by itself. Files that do not play are left out, and the notice says how many.
+- Video links in Add a course now says you can share files here from any app.
+- Speed and sleep timer: new switch "Skip quiet parts". It jumps over pauses, so a lesson takes less time. The lesson menu row shows "Skip quiet" while it is on.
+- Course menu: new Highlights row with the count. It opens every highlight of that course, lesson by lesson in the course's order, with the highlights of a lesson's PDFs and slides right after their lesson.
+- Highlights page: Memorize, Memorize all, Edit note, Tags and Colour now work in ObsiLearn, like in ObsiRead.
+- Review: opening a card's lesson and coming back keeps your place in the session.
+- Review: deleting a card now has Undo.
