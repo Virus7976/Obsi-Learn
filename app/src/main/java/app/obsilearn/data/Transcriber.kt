@@ -99,6 +99,16 @@ data class LearnSettings(
     val tidiedAt: Long = 0L,
     /** Coming back after a while starts a few seconds back, so the sentence makes sense again. */
     val pickUpBack: Boolean = true,
+    /** Minutes a day you mean to learn. 0: no goal. Shown as a ring on Home's Stats row. */
+    val goalMinutes: Int = 0,
+    /** Seconds skipped at the start and end of every episode of a show, by show (course) id. */
+    val podcastTrim: Map<String, ShowTrim> = emptyMap(),
+    /** New episodes are told once a day, in one notification. */
+    val episodeDigest: Boolean = false,
+    /** The hour of the day the digest comes. */
+    val digestHour: Int = 18,
+    /** When the last digest went: the next one tells only what came out after it. 0: never. */
+    val digestAt: Long = 0L,
 )
 
 class LearnSettingsStore(context: Context) : JsonFileStore<LearnSettings>(File(context.filesDir, "learn.json")) {

@@ -2,6 +2,7 @@ package app.obsilearn.ui
 
 import app.obsi.core.lock.PrivateUi
 import app.obsi.core.widget.WidgetActions
+import app.obsi.core.nfc.NfcScreens
 
 import app.obsi.core.ui.WhatsNewAfterUpdate
 import app.obsi.core.ui.ObsiOnLeave
@@ -217,6 +218,25 @@ fun AppRoot(app: ObsiLearnApp, incomingLink: String?, onLinkConsumed: () -> Unit
             val wantReview by app.openReview.collectAsState()
             androidx.compose.runtime.LaunchedEffect(wantReview) {
                 if (wantReview) { app.openReview.value = false; nav.openReview() }
+            }
+            // The new-episodes notification: back to Home, which opens Podcasts.
+            val wantPodcasts by app.openPodcasts.collectAsState()
+            androidx.compose.runtime.LaunchedEffect(wantPodcasts) {
+                if (wantPodcasts) while (stack.size > 1 && stack.last() != Screen.Welcome) stack.removeAt(stack.lastIndex)
+            }
+            // An NFC tag asked for one of ObsiLearn's screens.
+            val nfcAsk by NfcScreens.ask.collectAsState()
+            androidx.compose.runtime.LaunchedEffect(nfcAsk) {
+                val k = nfcAsk ?: return@LaunchedEffect
+                NfcScreens.ask.value = null
+                when (k) {
+                    "podcasts" -> { app.openPodcasts.value = true }
+                    "sources" -> nav.openSources()
+                    "notes" -> nav.openVaultNotes()
+                    "highlights" -> nav.openHighlights()
+                    "stats" -> nav.openStats()
+                    "review" -> nav.openReview()
+                }
             }
             // The media notification opens the video that is playing.
             val wantPlaying by app.openNowPlaying.collectAsState()

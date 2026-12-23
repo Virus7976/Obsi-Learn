@@ -65,7 +65,7 @@ object Feed {
                 // The feed's own id for the episode stays the same when its audio address changes (a new ad, a new host).
                 id = Layout.id(s.id, it.guid.ifBlank { it.url }), guid = it.guid, title = it.title.ifBlank { Uri.parse(it.url).lastPathSegment.orEmpty() },
                 media = it.url, kind = if (it.type.startsWith("video")) "video" else "audio", size = it.size, file = it.url.substringAfterLast('/'),
-                subs = it.transcript, published = it.published, duration = it.duration, summary = it.summary,
+                subs = it.transcript, published = it.published, duration = it.duration, summary = it.summary, chapters = it.chapters,
             )
         }
         return Course(Layout.id(s.id, ""), s.id, parsed.title.ifBlank { s.name }, listOf(Module(Layout.id(s.id, "m"), "Episodes", lessons)), parsed.image, System.currentTimeMillis())
@@ -78,6 +78,8 @@ object Feed {
         val transcript: String = "",
         /** The feed's own id for the episode (<guid>, or <id> in Atom). Blank when it has none. */
         val guid: String = "",
+        /** The episode's chapters file (Podcasting 2.0, JSON). Blank when it has none. */
+        val chapters: String = "",
     )
     data class Parsed(val title: String, val image: String, val items: List<Item>)
 
@@ -86,6 +88,7 @@ object Feed {
     private val attrRx = java.util.concurrent.ConcurrentHashMap<String, Regex>()
     private val cdata = Regex("""^\s*<!\[CDATA\[|]]>\s*$""")
     private val transcriptRx = Regex("""<podcast:transcript\b[^>]*>""", RegexOption.IGNORE_CASE)
+    private val chaptersRx = Regex("""<podcast:chapters\b[^>]*>""", RegexOption.IGNORE_CASE)
     private val enclosureRx = Regex("""<enclosure\b[^>]*>""", RegexOption.IGNORE_CASE)
     private val enclosureLinkRx = Regex("""<link\b[^>]*rel\s*=\s*["']enclosure["'][^>]*>""", RegexOption.IGNORE_CASE)
 
@@ -161,6 +164,7 @@ object Feed {
                 summary = plain(tag(b, "itunes:summary").ifBlank { tag(b, "description") }.ifBlank { tag(b, "summary") }).take(600),
                 transcript = transcript(b),
                 guid = tag(b, "guid").ifBlank { tag(b, "id") },
+                chapters = chaptersRx.find(b)?.value?.let { attr(it, "url") }.orEmpty(),
             )
         }.toList()
         val head = xml.substringBefore("<item").substringBefore("<entry")

@@ -4,6 +4,12 @@ import app.obsi.core.obsidian.ObsiFolder
 
 import app.obsilearn.data.PhoneSpeech
 import app.obsi.core.ai.Ai
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -39,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import app.obsi.core.ui.VaultNotesPage
 import app.obsi.core.obsidian.VaultNotes
 import app.obsilearn.data.LearnSettings
+import app.obsilearn.data.LearnGoal
 import app.obsilearn.data.Transcriber
 import app.obsi.core.ui.ConfirmStep
 import app.obsi.core.ui.ListRow
@@ -120,6 +127,16 @@ fun LearnSettingsScreen(onBack: () -> Unit) {
     var editLanguage by remember { mutableStateOf(false) }
     fun set(block: (LearnSettings) -> LearnSettings) = app.learn.update(block)
     @Composable fun Toggle(on: Boolean, change: (Boolean) -> Unit) = androidx.compose.material3.Switch(checked = on, onCheckedChange = change)
+    // The digest is a notification: turning it on asks for the right to post one (Android 13 and up), as the
+    // reader does the first time a lesson opens. Said no: the phone's settings have it from then on.
+    val notifyCtx = LocalContext.current
+    val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    fun setDigest(on: Boolean) {
+        set { it.copy(episodeDigest = on) }
+        if (on && Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(notifyCtx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = Space.gutter, vertical = Space.s), verticalAlignment = Alignment.CenterVertically) {
             RoundIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onClick = onBack)
@@ -139,6 +156,29 @@ fun LearnSettingsScreen(onBack: () -> Unit) {
                 }
                 ListRow("Small window when you leave", "A video goes on in a small window over other apps.", onClick = { set { it.copy(pictureInPicture = !it.pictureInPicture) } }) {
                     Toggle(l.pictureInPicture) { v -> set { it.copy(pictureInPicture = v) } }
+                }
+                ListRow("Daily goal", if (l.goalMinutes > 0) "A ring on Home's Stats row fills as you learn. Hold it for your streak." else "Minutes a day you mean to learn. Off for now.") {
+                    MenuChip(
+                        listOf(MenuChoice("0", "Off")) + LearnGoal.CHOICES.map { MenuChoice(it.toString(), "$it min") },
+                        l.goalMinutes.toString(),
+                        { v -> set { it.copy(goalMinutes = v.toIntOrNull() ?: 0) } },
+                    )
+                }
+            }
+            Section("Podcasts") {
+                ListRow(
+                    "New episodes once a day",
+                    if (l.episodeDigest) "One notification at ${"%02d".format(l.digestHour)}:00 with what came out since the last one." else "One notification a day, never one per episode.",
+                    onClick = { setDigest(!l.episodeDigest) },
+                ) {
+                    Toggle(l.episodeDigest) { v -> setDigest(v) }
+                }
+                if (l.episodeDigest) ListRow("Comes at") {
+                    MenuChip(
+                        listOf(7, 9, 12, 15, 18, 20, 22).map { MenuChoice(it.toString(), "%02d:00".format(it)) },
+                        l.digestHour.toString(),
+                        { v -> set { it.copy(digestHour = v.toIntOrNull() ?: 18) } },
+                    )
                 }
             }
 

@@ -162,6 +162,15 @@ import app.obsilearn.data.SavedVideo
 import app.obsi.core.data.TranscriptDoc
 import app.obsi.core.obsidian.Template
 import app.obsi.core.player.PlayerHost
+import app.obsi.core.player.NextUp
+import app.obsi.core.player.NextUpCard
+import app.obsilearn.data.PodcastSmarts
+import app.obsilearn.data.NoteTime
+import app.obsilearn.data.StudySheet
+import app.obsilearn.data.placeLabel
+import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import app.obsi.core.player.PlayerRules
 import app.obsi.core.player.PlayerState
 import app.obsi.core.player.PlaybackSheet
@@ -223,6 +232,14 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
     // A small "Added to queue" or "Playing next" from the lesson's menu, with Undo.
     QueueAddedHost(app.queue, snackbar)
+    // A show's intro or outro was skipped (the show's menu > Skip intro and outro): say so, with Undo to hear it.
+    val skippedPart by app.player.skipped.collectAsState()
+    LaunchedEffect(skippedPart) {
+        val s = skippedPart ?: return@LaunchedEffect
+        if (s.id != videoId || System.currentTimeMillis() - s.at > 5_000) { app.player.skipSeen(s); return@LaunchedEffect }
+        val r = snackbar.showSnackbar(PodcastSmarts.notice(s.part.kind), actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
+        if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) app.player.undoSkip(s) else app.player.skipSeen(s)
+    }
 
     // Read from the phone off the main thread: a long transcript takes a while to decode.
     // Coming back to the same lesson (from one of its files, or its course) shows the transcript at once.
@@ -721,11 +738,46 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                 } else {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator() }
                 }
+                // The last seconds of this lesson: "Next lesson in 5", when something plays next by itself. A tap
+                // stops after this lesson (the sleep timer's "end of this one"); Go on takes that back.
+                val sleepAtNow by app.player.sleepAt.collectAsState()
+                val countdown by remember(videoId) {
+                    derivedStateOf {
+                        val p = ps.value
+                        if (p.videoId != videoId) null
+                        else NextUp.secondsLeft(p.positionSec, p.durationSec, p.speed)?.takeIf { NextUp.showing(p.playing, it, p.durationSec) }
+                    }
+                }
+                val counting = countdown != null
+                val upNextHere = remember(videoId, counting) { if (counting) app.upcoming(videoId) else null }
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = counting && upNextHere != null && editingId == null && !searching,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp),
+                    enter = androidx.compose.animation.slideInVertically { it } + fadeIn(),
+                    exit = androidx.compose.animation.slideOutVertically { it } + fadeOut(),
+                ) {
+                    // Kept while it slides away, so the card does not go blank on its way out.
+                    var shownLeft by remember { mutableIntStateOf(NextUp.WINDOW_SEC) }
+                    var shownTitle by remember { mutableStateOf("") }
+                    var shownNoun by remember { mutableStateOf("lesson") }
+                    countdown?.let { shownLeft = it }
+                    upNextHere?.let { u ->
+                        shownTitle = u.title
+                        shownNoun = app.courses.find(u.id)?.first?.let { c -> if (isPodcast(app, c)) "episode" else "lesson" } ?: "lesson"
+                    }
+                    NextUpCard(
+                        left = shownLeft, title = shownTitle, noun = shownNoun, stopped = NextUp.stopped(sleepAtNow),
+                        onStop = { Haptics.stop(view); app.player.setSleep(PlayerHost.SLEEP_AT_END) },
+                        onGoOn = { app.player.setSleep(0) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 // At the end of the transcript, or when the lesson has ended: the next lesson, video or reading.
                 val ended by remember { derivedStateOf { ps.value.ended } }
                 val nextReading by app.nextReading.collectAsState()
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = (atEnd || ended || (nextReading != null && nextReading == nextHere?.id)) && editingId == null && !searching,
+                    visible = (atEnd || ended || (nextReading != null && nextReading == nextHere?.id)) && editingId == null && !searching &&
+                        !(counting && upNextHere != null),
                     modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp),
                     enter = androidx.compose.animation.slideInVertically { it } + fadeIn(),
                     exit = androidx.compose.animation.slideOutVertically { it } + fadeOut(),
@@ -1000,17 +1052,32 @@ internal fun HighlightsSheet(video: SavedVideo, onDismiss: () -> Unit, onJump: (
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val snackbar = remember { SnackbarHostState() }
     var find by remember { mutableStateOf("") }
+    // The note being written, if any. While one is open, a card's time button puts a link to that moment in it.
+    var writing by remember { mutableStateOf<String?>(null) }
+    val ps by app.player.state.collectAsState()
+    val here = ps.videoId == video.meta.id
+    // A file's place is a word, not a time: its button only jumps, and says "40% in".
+    val isFile = video.meta.isFile
     val ordered = remember(video.highlights, find) { video.highlights.sortedBy { it.startSec }.filter { matchesQuery(find, it.text, it.note, it.tags.joinToString(" ")) } }
+    // Read like a study sheet: in the order it is said, under the chapter it is in. A search shows only the matches.
+    val rows = remember(ordered, video.chapters, find) {
+        if (find.isBlank()) StudySheet.rows(ordered, video.chapters, all = true) else ordered.map { StudySheet.Row.Note(it) }
+    }
     fun change(h: Highlight, block: (Highlight) -> Highlight) =
         app.library.edit(video.meta.id) { v -> v.copy(highlights = v.highlights.map { if (it.id == h.id) block(it) else it }) }
     SmoothSheet(onDismissRequest = onDismiss, sheetState = sheet) {
         Box {
             Column(Modifier.padding(bottom = 24.dp)) {
-                Text(
-                    if (video.highlights.isEmpty()) "No highlights yet" else "${video.highlights.size} highlights",
-                    Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-                    style = MaterialTheme.typography.titleLarge,
-                )
+                Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(if (video.highlights.isEmpty()) "No highlights yet" else "Study sheet", style = MaterialTheme.typography.titleLarge)
+                        if (video.highlights.isNotEmpty()) Text(
+                            StudySheet.countWords(video.highlights), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    // The whole sheet as Markdown, PDF, a web page or text, with the lesson's notes: the export kit.
+                    if (video.highlights.isNotEmpty() && !isFile) IconButton(onClick = { LearnExport.lesson(video.meta.id) }) { Icon(Icons.Rounded.IosShare, "Save and share") }
+                }
                 if (video.highlights.isEmpty()) {
                     Text(
                         "Hold a word in the transcript. Drag the handles to take more, then pick a colour.",
@@ -1026,7 +1093,18 @@ internal fun HighlightsSheet(video: SavedVideo, onDismiss: () -> Unit, onJump: (
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 LazyColumn(Modifier.weight(1f, fill = false)) {
-                    itemsIndexed(ordered, key = { _, h -> h.id }) { _, h ->
+                    itemsIndexed(rows, key = { _, r -> if (r is StudySheet.Row.Note) r.h.id else "ch" + (r as StudySheet.Row.Heading).start }) { _, row ->
+                        if (row is StudySheet.Row.Heading) {
+                            Text(
+                                row.title, Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 2.dp),
+                                style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+                            )
+                            return@itemsIndexed
+                        }
+                        val h = (row as StudySheet.Row.Note).h
+                        val open = writing == h.id
+                        var note by remember(h.id) { mutableStateOf(TextFieldValue(h.note, TextRange(h.note.length))) }
+                        SaveWhenIdle(note.text, h.note) { n -> change(h) { it.copy(note = n) } }
                         Column(
                             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
                                 .clip(MaterialTheme.shapes.large)
@@ -1035,7 +1113,19 @@ internal fun HighlightsSheet(video: SavedVideo, onDismiss: () -> Unit, onJump: (
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(onClick = { onJump(h) }) { Text(Transcripts.formatTime(h.startSec)) }
+                                // The time: a jump to that moment, or, while its note is open, a link to it put in the note.
+                                // Playing this lesson, the link is to the moment playing now.
+                                val linkAt = if (here) ps.positionSec else h.startSec
+                                val linking = open && !isFile
+                                TextButton(onClick = {
+                                    if (linking) {
+                                        val (text, cursor) = NoteTime.insert(note.text, note.selection.min, note.selection.max, NoteTime.link(video.meta.id, linkAt))
+                                        note = TextFieldValue(text, TextRange(cursor))
+                                    } else onJump(h)
+                                }) {
+                                    if (linking) { Icon(Icons.Rounded.Link, "Put a link to this moment in the note", Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)) }
+                                    Text(if (linking) Transcripts.formatTime(linkAt) else placeLabel(video.meta, h.startSec))
+                                }
                                 Spacer(Modifier.weight(1f))
                                 ColorDots(h.color) { i -> change(h) { it.copy(color = i) } }
                                 IconButton(onClick = {
@@ -1043,16 +1133,27 @@ internal fun HighlightsSheet(video: SavedVideo, onDismiss: () -> Unit, onJump: (
                                     scope.undoNotice(snackbar, "Highlight deleted") { app.library.edit(video.meta.id) { v -> v.copy(highlights = v.highlights + h) } }
                                 }) { Icon(Icons.Rounded.Close, "Remove highlight") }
                             }
-                            if (h.text.isNotBlank()) Text(h.text, style = MaterialTheme.typography.bodyMedium)
-                            var note by remember(h.id) { mutableStateOf(h.note) }
-                            SaveWhenIdle(note, h.note) { n -> change(h) { it.copy(note = n) } }
-                            OutlinedTextField(
-                                value = note,
-                                onValueChange = { note = it },
-                                modifier = Modifier.fillMaxWidth(),
-                                placeholder = { Text("Add a note") },
-                                textStyle = MaterialTheme.typography.bodyMedium,
-                            )
+                            if (h.text.isNotBlank()) Text(h.text, style = MaterialTheme.typography.bodyLarge)
+                            if (open) {
+                                val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+                                LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+                                OutlinedTextField(
+                                    value = note,
+                                    onValueChange = { note = it },
+                                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                                    placeholder = { Text(if (isFile) "Add a note" else "Add a note. Tap the time to link to it") },
+                                    textStyle = MaterialTheme.typography.bodyMedium,
+                                    trailingIcon = { IconButton(onClick = { change(h) { it.copy(note = note.text) }; writing = null }) { Icon(Icons.Rounded.Check, "Done") } },
+                                )
+                            } else {
+                                // Your note reads as text; a tap opens it to write.
+                                Text(
+                                    h.note.ifBlank { "Add a note" },
+                                    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClickLabel = "Write a note") { writing = h.id }.padding(vertical = 4.dp),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (h.note.isBlank()) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
                             if (h.tags.isNotEmpty()) Text(
                                 h.tags.joinToString(" ") { "#$it" }, style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,

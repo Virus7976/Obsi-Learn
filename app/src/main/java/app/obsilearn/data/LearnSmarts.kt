@@ -51,11 +51,12 @@ object CoursePace {
     /**
      * When the [left] lessons will likely be done, from the days lessons of this course were finished
      * ([doneTimes], ms). Needs at least three finished in the last three weeks; null otherwise, or when it
-     * would take over a year.
+     * would take over a year. At most one lesson counts per minute: marking a whole module done stamps its
+     * lessons all at once, and that is one tap, not a pace.
      */
     fun finishBy(doneTimes: List<Long>, left: Int, now: Long): Long? {
         if (left <= 0) return null
-        val recent = doneTimes.filter { it in (now - WINDOW_DAYS * DAY)..now }
+        val recent = doneTimes.filter { it in (now - WINDOW_DAYS * DAY)..now }.distinctBy { it / 60_000L }
         if (recent.size < 3) return null
         // From the first of them to now, but never under a week, so one busy evening is not a pace.
         val days = ((now - recent.min()).toDouble() / DAY).coerceAtLeast(7.0)

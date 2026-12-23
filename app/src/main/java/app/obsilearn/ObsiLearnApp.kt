@@ -28,6 +28,7 @@ import app.obsilearn.data.SharedCourse
 import app.obsilearn.data.Source
 import app.obsilearn.data.SourceErrors
 import app.obsilearn.data.fraction
+import app.obsilearn.data.PodcastSmarts
 import app.obsi.core.data.PlayQueue
 import app.obsi.core.data.Playlists
 import app.obsi.core.data.SettingsStore
@@ -145,6 +146,9 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
     /** Set when the media notification was tapped. The app opens the playing video and clears it. */
     val openNowPlaying = kotlinx.coroutines.flow.MutableStateFlow(false)
 
+    /** Set when the new-episodes notification was tapped. Home opens Podcasts and clears it. */
+    val openPodcasts = kotlinx.coroutines.flow.MutableStateFlow(false)
+
     /** A video whose new note needs your details before it saves. The app shows the save sheet for it. */
     val askSave = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
 
@@ -158,6 +162,8 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
         super.onCreate()
         app.obsi.core.Brand.init(app.obsi.core.ObsiApp.Learn)
         app.obsi.core.ObsiStart.onCreate(this)
+        // NFC tags: ObsiLearn's own actions (its screens, a course, the next lesson, the queue).
+        LearnNfc.register(this)
         // Notes list the words saved from each video, under its highlights.
         app.obsilearn.obsidian.NoteBuilder.vocab = { app.obsi.core.data.Vocabulary.get(this).everything() }
         // The PDF library finds its own resource files through the app. It loads nothing until used.
@@ -404,6 +410,7 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
         androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
             override fun onStart(owner: androidx.lifecycle.LifecycleOwner) { refreshStale(); tidyWatched() }
         })
+        watchHeldSaves()
         // Save by itself at the first highlight, and keep clipped notes up to date. See NoteKeeper.
         app.obsi.core.data.NoteKeeper.watch(
             appScope,
@@ -438,6 +445,19 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
             settings.state.map { it.reviewReminder to it.reviewHour }.distinctUntilChanged().collect { (on, hour) ->
                 ReviewReminder.schedule(this@ObsiLearnApp, on, hour)
             }
+        }
+        // New episodes once a day: the alarm follows the setting.
+        appScope.launch {
+            learn.state.map { it.episodeDigest to it.digestHour }.distinctUntilChanged().collect { (on, hour) ->
+                EpisodeDigest.schedule(this@ObsiLearnApp, on, hour)
+            }
+        }
+        // A show's intro and outro (the show's menu > Skip intro and outro) are skipped like sponsors in ObsiTube:
+        // a jump with a notice and Undo. Looked up off the main thread when an episode starts.
+        player.skipLookup = { id -> podcastSkips(id) }
+        // An episode whose feed gives a chapters file gets its chapters the first time it plays.
+        appScope.launch {
+            player.state.map { it.videoId }.distinctUntilChanged().collect { id -> if (id != null) feedChapters(id) }
         }
         // Listening to a file keeps your place in it, like reading does. At most every 10 seconds.
         var lastListenPlace = 0L
@@ -865,6 +885,20 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                 app.obsilearn.ui.CourseNotice.post(app.obsilearn.data.TidySaves.said(taken.size, mb)) { offline.unhold(taken) }
             }
+            // The Undo notice is long gone by then: what it could have put back goes for good (Undo moved it back if tapped).
+            kotlinx.coroutines.delay(2L * 60 * 1000)
+            offline.purgeHeld(taken)
+        }
+    }
+
+    /**
+     * Lessons held aside for an Undo never stay longer than they must: at app start, whatever was held over a day
+     * ago (an app stopped before its purge); and everything held, as soon as Clear watched saves is off.
+     */
+    private fun watchHeldSaves() {
+        appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            offline.purgeHeld(olderThanMs = 24L * 60 * 60 * 1000)
+            learn.state.map { it.tidySaves }.distinctUntilChanged().collect { on -> if (!on) offline.purgeHeld() }
         }
     }
 
@@ -872,10 +906,58 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
      * Where a lesson starts when you go back to it: the start once done, else your place, a few seconds back
      * after a break (Settings › Courses and transcripts › Start a little back).
      */
-    fun startOf(v: app.obsilearn.data.SavedVideo, now: Long = System.currentTimeMillis()): Double = when {
-        v.done -> 0.0
-        learn.value.pickUpBack -> app.obsi.core.player.PickUp.startSec(v.resumeSec, v.playedAt, now)
-        else -> v.resumeSec
+    fun startOf(v: app.obsilearn.data.SavedVideo, now: Long = System.currentTimeMillis()): Double {
+        val at = when {
+            v.done -> 0.0
+            learn.value.pickUpBack -> app.obsi.core.player.PickUp.startSec(v.resumeSec, v.playedAt, now, v.meta.id)
+            else -> v.resumeSec
+        }
+        // Never inside the intro a show skips. A start at 0 is left to the skip, which says so with Undo.
+        return PodcastSmarts.startPast(trimOf(v.meta.id), at)
+    }
+
+    /** The intro and outro a show skips, for one of its episodes. Null for a course lesson or a show with none. */
+    fun trimOf(lessonId: String): app.obsilearn.data.ShowTrim? {
+        val trims = learn.value.podcastTrim
+        if (trims.isEmpty()) return null
+        return courses.find(lessonId)?.first?.id?.let { trims[it] }?.takeIf { !it.isOff }
+    }
+
+    /** The parts of an episode its show skips. Its length from the feed, or from playing it before. */
+    private fun podcastSkips(id: String): List<app.obsi.core.player.SkipPart> {
+        val trim = trimOf(id) ?: return emptyList()
+        val lesson = courses.find(id)?.third
+        val dur = maxOf(lesson?.duration ?: 0, library.get(id)?.meta?.durationSec ?: 0).toDouble()
+        return PodcastSmarts.skipParts(trim, dur)
+    }
+
+    /**
+     * Episodes whose chapters are settled since the app started: saved, or the server answered with a file that
+     * has none (a broken file is not asked again). A read cut off (no signal) is not settled: the next play asks.
+     */
+    private val chaptersTried = java.util.Collections.synchronizedSet(HashSet<String>())
+    /** Episodes whose chapters file is being read now, so two plays at once ask once. */
+    private val chaptersReading = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    /** Reads an episode's chapters file once, when it has one and the episode has no chapters yet. */
+    private fun feedChapters(id: String) {
+        val url = courses.find(id)?.third?.chapters?.takeIf { it.startsWith("http") } ?: return
+        if (library.get(id)?.chapters?.isNotEmpty() == true || id in chaptersTried || !chaptersReading.add(id)) return
+        appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                // Null when no answer came; else what the server's file holds (nothing for a missing or broken one).
+                val found = runCatching {
+                    val req = okhttp3.Request.Builder().url(url).header("User-Agent", "ObsiLearn").build()
+                    courses.http.newCall(req).execute().use { r -> if (r.isSuccessful) PodcastSmarts.parseChapters(r.body?.string().orEmpty()) else emptyList() }
+                }.getOrNull() ?: return@launch
+                if (found.size >= 2) {
+                    val saved = runCatching { library.edit(id) { v -> if (v.chapters.isEmpty()) v.copy(chapters = found) else v } }.isSuccess
+                    if (saved) chaptersTried.add(id)
+                } else chaptersTried.add(id)
+            } finally {
+                chaptersReading.remove(id)
+            }
+        }
     }
 
     /** The lesson before this one in its course, or null at the start. */

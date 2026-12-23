@@ -68,6 +68,8 @@ data class Lesson(
     val summary: String = "",
     /** A podcast episode's own id in its feed. Blank for course lessons. */
     val guid: String = "",
+    /** A podcast episode's chapters file (Podcasting 2.0 JSON), read when it first plays. Blank when the feed has none. */
+    val chapters: String = "",
 )
 
 @Serializable

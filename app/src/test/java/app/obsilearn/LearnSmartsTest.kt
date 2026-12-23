@@ -83,6 +83,15 @@ class LearnSmartsTest {
         assertEquals(now + 3 * day, steady)
     }
 
+    @Test fun aWholeModuleMarkedDoneIsOneTapNotAPace() {
+        val now = 100 * day
+        // Twenty lessons stamped in the same second count once: not enough for a pace on their own.
+        assertNull(CoursePace.finishBy(List(20) { now - day + it }, 10, now))
+        // With two real finishes beside them, the module is one more, not twenty.
+        val by = CoursePace.finishBy(List(20) { now - day + it } + listOf(now - 3 * day, now - 5 * day), 3, now)!!
+        assertEquals(now + 7 * day, by)
+    }
+
     @Test fun overAYearIsNotGuessed() {
         val now = 100 * day
         assertNull(CoursePace.finishBy(listOf(now - day, now - 10 * day, now - 20 * day), 500, now))

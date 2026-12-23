@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AttachFile
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -137,6 +138,7 @@ import app.obsilearn.data.CourseData
 import app.obsilearn.data.CourseLists
 import app.obsilearn.data.CoursePace
 import app.obsilearn.data.CourseRounds
+import app.obsilearn.data.CourseJump
 import app.obsilearn.data.Lesson
 import app.obsilearn.data.Module
 import app.obsilearn.data.SavedVideo
@@ -512,6 +514,37 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
         else course.modules.map { m -> m to m.lessons.filter { Omni.fuzzy(it.title, q) != null } }.filter { it.second.isNotEmpty() }
     }
 
+    // Where was I: the lesson you are on, found in the list (its module opened first) and lit for a moment.
+    var jumpTo by remember { mutableStateOf<String?>(null) }
+    var lit by remember { mutableStateOf<String?>(null) }
+    fun opened(m: Module) = course.modules.size == 1 || m.id in open ||
+        (m.id !in open && "-" + m.id !in open && m.lessons.any { it.id == p.next?.id })
+    fun whereWasI() {
+        val id = p.next?.id ?: return
+        val m = course.modules.firstOrNull { mm -> mm.lessons.any { it.id == id } } ?: return
+        searchOpen = false; query = ""
+        if (!opened(m)) open = (open - ("-" + m.id)) + m.id
+        jumpTo = id
+    }
+    LaunchedEffect(jumpTo) {
+        val id = jumpTo ?: return@LaunchedEffect
+        // One frame, so the module that was just opened is in the list before it is counted.
+        androidx.compose.runtime.withFrameNanos { }
+        val mods = course.modules.map { m ->
+            val owner = m.lessons.firstOrNull()?.id ?: course.lessons.firstOrNull()?.id
+            CourseJump.Shown(m.lessons.map { it.id }, opened(m), m.resources.isNotEmpty() && owner != null)
+        }
+        CourseJump.index(mods, id, head = true, fold = course.modules.size > 2)?.let { i ->
+            // A row of the lesson before stays in sight above it, so you see where you are in the module.
+            val to = (i - 1).coerceAtLeast(0)
+            if (still) listState.scrollToItem(to) else listState.animateScrollToItem(to)
+            lit = id
+            kotlinx.coroutines.delay(1400)
+            lit = null
+        }
+        jumpTo = null
+    }
+
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         // While picking, the bar slides down over this row (see SelectBar below).
@@ -539,6 +572,8 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
                 }
                 DrawerMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     MenuRow("Course options", Icons.Rounded.Tune) { menu = false; sheet = true }
+                    // Only when there is a place to go back to: the lesson you are on, somewhere down the list.
+                    if (p.next != null && course.lessons.size > 6) MenuRow("Where was I", Icons.Rounded.MyLocation) { menu = false; whereWasI() }
                     // Every lesson in one zip, the notes for Obsidian, the highlights as one document.
                     MenuRow("Save and share…", Icons.Rounded.IosShare) { menu = false; LearnExport.course(course.id, moreFrom) }
                     MenuRow("Make all transcripts", Icons.Rounded.Subtitles) { menu = false; app.transcriber.start(ids) }
@@ -575,7 +610,14 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
                             )
                         }
                     }
-                    LinearProgressIndicator(progress = { p.fraction }, modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape), drawStopIndicator = {})
+                    // Tap the bar to find the lesson you are on in the list.
+                    LinearProgressIndicator(
+                        progress = { p.fraction },
+                        modifier = Modifier.fillMaxWidth().clip(CircleShape)
+                            .then(if (p.next != null) Modifier.clickable(onClickLabel = "Where was I") { whereWasI() }.padding(vertical = 6.dp) else Modifier)
+                            .height(6.dp).clip(CircleShape),
+                        drawStopIndicator = {},
+                    )
                     if (p.finished) {
                         FilledTonalButton(onClick = { sheet = true }, modifier = Modifier.fillMaxWidth()) {
                             Icon(Icons.Rounded.Replay, null)
@@ -651,7 +693,7 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
                         ) {
                         LessonRow(
                             app, l, byId[l.id], saved[l.id], saving[l.id], writing[l.id], l.id in hasTranscript, rounds.times(l.id),
-                            selecting = selecting, picked = l.id in pickedSet,
+                            selecting = selecting, picked = l.id in pickedSet || l.id == lit,
                             onOpen = { if (selecting) togglePick(l.id) else nav.openVideo(l.id) },
                             onHold = { togglePick(l.id) },
                             onTick = { markDone(listOf(l.id), byId[l.id]?.done != true) },

@@ -164,9 +164,12 @@ class Offline(private val context: Context, private val store: CourseStore) {
         ids.forEach { id ->
             if (id in jobs || id in _progress.value || !has(id)) return@forEach
             mb += sizeMb(id)
+            val now = System.currentTimeMillis()
             listOf(file(id, "video"), file(id, "audio"), list(id)).filter { it.exists() }.forEach { f ->
                 val to = File(heldDir, f.name)
                 if (!f.renameTo(to)) { f.copyTo(to, overwrite = true); f.delete() }
+                // When it was held, so what an app stopped before purging still goes after a day.
+                to.setLastModified(now)
             }
             taken += id
         }
@@ -191,10 +194,14 @@ class Offline(private val context: Context, private val store: CourseStore) {
 
     /**
      * Deletes for good what [hold] kept aside: the media, and the lessons' files that no lesson still on the
-     * phone lists (a module's file can belong to several lessons).
+     * phone lists (a module's file can belong to several lessons). [ids]: only these lessons' (null: all).
+     * [olderThanMs]: only what was held longer ago than that.
      */
-    fun purgeHeld() {
-        val held = heldDir.listFiles().orEmpty()
+    fun purgeHeld(ids: Collection<String>? = null, olderThanMs: Long = 0L) {
+        val cut = System.currentTimeMillis() - olderThanMs
+        val held = heldDir.listFiles().orEmpty().filter { f ->
+            (ids == null || f.name.substringBeforeLast('.') in ids) && (olderThanMs <= 0L || f.lastModified() < cut)
+        }
         if (held.isEmpty()) return
         val stillUsed = dir.listFiles().orEmpty().filter { it.name.endsWith(".files") }
             .flatMap { f -> runCatching { f.readLines() }.getOrDefault(emptyList()).filter { it.isNotBlank() }.map { nameOf(it) } }.toSet()

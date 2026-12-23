@@ -179,6 +179,9 @@ fun HomeScreen(
     val nav = LocalNav.current
 
     var tabRequest by remember { mutableStateOf<String?>(null) }
+    // The new-episodes notification opens Podcasts, at its list of new episodes.
+    val wantPodcasts by app.openPodcasts.collectAsState()
+    LaunchedEffect(wantPodcasts) { if (wantPodcasts) { app.openPodcasts.value = false; openShow = null; tabRequest = "podcasts" } }
     var actionsFor by remember { mutableStateOf<String?>(null) }
     var actionsInPlaylist by remember { mutableStateOf(false) }
     var openPlaylist by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
@@ -422,13 +425,28 @@ fun HomeScreen(
                 folders = podcastFolders, folder = podFolder, onFolder = { podFolder = it },
                 onFolderHold = { podFolderFor = it }, onNewFolder = { podNewFolderIn = it }, onShowHold = { showFor = it },
                 onUnplay = ::toggleDone, onPin = ::togglePin,
+                // The queue says "Added 6 to queue" with Undo by itself.
+                onQueueAll = { ids -> ids.filter { it !in queue }.takeIf { it.isNotEmpty() }?.let { app.queue.addToEnd(it) } },
             )
 
             if (showQueue) queueTab(
                 queue = if (query.isBlank()) queue else videos.associateBy { it.meta.id }.let { byId -> queue.filter { id -> byId[id]?.matchesQuery(query) == true } },
                 videos = videos, nowId = if (query.isBlank()) nowId else null, onOpenVideo = onOpen,
-                onClear = { app.queue.clear() }, onRemove = { app.queue.remove(it) },
+                // Clear and Remove say what they did, with Undo that puts the queue back as it was.
+                onClear = {
+                    val was = app.queue.ids.value
+                    app.queue.clear()
+                    if (was.isNotEmpty()) scope.undoNotice(snackbar, if (was.size == 1) "Queue cleared" else "Cleared ${was.size} from the queue") { app.queue.replace(was) }
+                },
+                onRemove = { id ->
+                    val was = app.queue.ids.value
+                    app.queue.remove(id)
+                    scope.undoNotice(snackbar, "Removed from queue") { app.queue.replace(was) }
+                },
                 onMore = { actionsInPlaylist = false; actionsFor = it },
+                // Drag by the handle to reorder; not while the queue is filtered by a search.
+                onMove = if (query.isBlank()) ({ id, to -> app.queue.move(id, to) }) else null,
+                indexOf = { app.queue.ids.value.indexOf(it) },
             )
 
             if (inPlaylist) playlistsTab(
@@ -479,7 +497,8 @@ fun HomeScreen(
                 Column(Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 16.dp)) {
                     Text("More", Modifier.padding(start = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (savedCount > 0) ListRow("Highlights", icon = Icons.Rounded.BorderColor, value = glanceCount(savedCount), onClick = nav.openHighlights)
-                    StatsRow(nav.openStats)
+                    // With a daily goal, a ring on this row fills as you learn; hold it for your streak.
+                    GoalStatsRow(nav.openStats)
                 }
             }
         }

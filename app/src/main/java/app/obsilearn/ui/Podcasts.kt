@@ -32,6 +32,8 @@ import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.ContentCut
+import app.obsilearn.data.PodcastSmarts
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.outlined.PushPin
@@ -171,6 +173,8 @@ fun LazyListScope.podcastsTab(
     onUnplay: (String) -> Unit = {},
     /** An episode in the library swiped left: pin it to the top of Home, or unpin it. */
     onPin: ((String) -> Unit)? = null,
+    /** Up next's Queue all: these episodes, in order, to the end of your queue. */
+    onQueueAll: ((List<String>) -> Unit)? = null,
 ) {
     // Swipe an episode right for Played (or Not played), left for Pin (or Unpin) once it is in the library.
     // The hold sheet has both too, and Play next.
@@ -208,14 +212,18 @@ fun LazyListScope.podcastsTab(
         return
     }
 
-    val latest = shows.flatMap { s -> s.episodes.take(20).map { s to it } }
-        .filter { (s, e) -> isNew(e, s, byId) }
-        .sortedByDescending { it.second.published }
-        .take(8)
+    // Up next: what you started first, then new episodes, the shows you finish most first, taking turns so one
+    // busy show does not bury the rest. See PodcastSmarts.smartOrder.
+    val latest = smartUpNext(shows, byId, System.currentTimeMillis(), { s, e -> isNew(e, s, byId) })
     val here = folders?.spell(folder).orEmpty()
     if (latest.isNotEmpty() && here.isEmpty()) {
         item("pod-new-head") {
-            GroupLabel("New episodes", Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
+            val anyStarted = latest.any { (_, e) -> (byId[e.id]?.positionSec ?: 0.0) >= 5 }
+            GroupLabel(
+                if (anyStarted) "Up next" else "New episodes", Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                trailing = if (onQueueAll != null && latest.size > 1) "Queue all" else null,
+                onTrailing = onQueueAll?.let { q -> { q(latest.map { it.second.id }) } },
+            )
         }
         items(latest, key = { "pn" + it.second.id }) { (s, e) -> EpisodeRow(e, s, byId[e.id], showName = true, onMore = { onMore(e.id) }, onPlayed = { played(e) }, onPin = pinFor(e.id, byId, onPin)) { onPlay(e.id) } }
     }
@@ -286,10 +294,20 @@ private fun ShowHeader(
 ) {
     var menu by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
+    var trimming by remember { mutableStateOf(false) }
     val unplayed = show.episodes.filter { byId[it.id]?.done != true }.map { it.id }
+    val learnNow by LocalApp.current.learn.state.collectAsState()
+    val trim = learnNow.podcastTrim[show.course.id]
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {
-            BackRow(show.course.title, onBack, if (checking) "Looking for new episodes…" else "${show.episodes.size} episodes")
+            // The trim shows only once it is set: "42 episodes · skips 0:30 and 15 s".
+            val trimSaid = trim?.takeIf { !it.isOff }?.let { t ->
+                " \u00b7 skips " + listOfNotNull(
+                    t.intro.takeIf { it > 0 }?.let { PodcastSmarts.trimWords(it) + " intro" },
+                    t.outro.takeIf { it > 0 }?.let { PodcastSmarts.trimWords(it) + " outro" },
+                ).joinToString(" and ")
+            }.orEmpty()
+            BackRow(show.course.title, onBack, if (checking) "Looking for new episodes…" else "${show.episodes.size} episodes$trimSaid")
         }
         Box(Modifier.padding(end = 8.dp)) {
             val moreFrom = rememberSheetOrigin()
@@ -303,12 +321,14 @@ private fun ShowHeader(
                 if (unplayed.isNotEmpty()) Item("Mark all played", Icons.Rounded.DoneAll) { menu = false; onMarkPlayed(unplayed) }
                 if (unplayed.isNotEmpty()) Item("Save unplayed for offline", Icons.Rounded.Download) { menu = false; onSave(unplayed) }
                 Item("Look for new episodes", Icons.Rounded.Refresh) { menu = false; onCheck() }
+                Item("Skip intro and outro", Icons.Rounded.ContentCut) { menu = false; trimming = true }
                 // Every episode in one zip, the notes for Obsidian, the highlights as one document.
                 Item("Save and share…", Icons.Rounded.IosShare) { menu = false; LearnExport.course(sid, moreFrom) }
                 Item("Unfollow", Icons.Rounded.DeleteOutline) { menu = false; asking = true }
             }
         }
     }
+    if (trimming) TrimDialog(show.course) { trimming = false }
     if (asking) androidx.compose.material3.AlertDialog(
         onDismissRequest = { asking = false },
         title = { Text("Unfollow ${show.course.title}?") },

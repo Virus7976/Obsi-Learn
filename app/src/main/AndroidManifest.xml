@@ -217,6 +217,12 @@
                 <action android:name="app.obsilearn.REVIEW" />
             </intent-filter>
         </receiver>
+        <receiver android:name=".EpisodeDigestReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="app.obsilearn.EPISODES" />
+            </intent-filter>
+        </receiver>
         <provider
             android:name="rikka.shizuku.ShizukuProvider"
             android:authorities="${applicationId}.shizuku"

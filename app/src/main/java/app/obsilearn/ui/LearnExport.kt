@@ -55,6 +55,7 @@ import app.obsilearn.data.SavedVideo
 import app.obsilearn.data.Source
 import app.obsilearn.data.VideoMeta
 import app.obsilearn.obsidian.AutoClip
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -271,7 +272,7 @@ object LearnExport {
         val m4a = ExportSave.workFile(ctx, "sound-$key.m4a")
         try {
             if (saved == null) fetchToFile(app, sourceId, lesson.media, lesson.size, whole) { progress(it * 0.85f) }
-            val kind = withContext(Dispatchers.IO) { MediaJoin.audioOnly(whole, m4a) { progress(0.85f + it * 0.1f) } }
+            val kind = withContext(Dispatchers.IO) { MediaJoin.audioOnly(whole, m4a, active = { isActive }) { progress(0.85f + it * 0.1f) } }
             if (kind != MediaJoin.Container.Mp4) throw IOException("The sound of this video cannot be saved as M4A.")
             ExportOption.copy(m4a, out) { progress(0.95f + it * 0.05f) }
             if (saved == null) ChunkDownload.discard(whole)

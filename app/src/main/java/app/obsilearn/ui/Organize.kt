@@ -710,7 +710,13 @@ private fun PlaylistHeader(p: Playlist, onBack: () -> Unit) {
 
 // ---------- queue tab ----------
 
-fun LazyListScope.queueTab(queue: List<String>, videos: List<SavedVideo>, nowId: String?, onOpenVideo: (String) -> Unit, onClear: () -> Unit, onRemove: (String) -> Unit, onMore: (String) -> Unit) {
+fun LazyListScope.queueTab(
+    queue: List<String>, videos: List<SavedVideo>, nowId: String?, onOpenVideo: (String) -> Unit, onClear: () -> Unit, onRemove: (String) -> Unit, onMore: (String) -> Unit,
+    /** Drag a row by its handle to a new place. Null (while searching the queue) leaves the handles out. */
+    onMove: ((String, Int) -> Unit)? = null,
+    /** Where an id is in the queue right now. */
+    indexOf: (String) -> Int = { queue.indexOf(it) },
+) {
     val now = nowId?.let { id -> videos.firstOrNull { it.meta.id == id } }
     if (now != null) {
         item("q-now") { GroupLabel("Playing now", Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp)) }
@@ -729,9 +735,28 @@ fun LazyListScope.queueTab(queue: List<String>, videos: List<SavedVideo>, nowId:
         }
     }
     items(rows, key = { "q" + it.meta.id }) { v ->
-        androidx.compose.foundation.layout.Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { QueueRow(v, onClick = { onOpenVideo(v.meta.id) }, onLongClick = { onMore(v.meta.id) }, trailing = {
+        val still = reduceMotion()
+        val remove: @Composable () -> Unit = {
             IconButton(onClick = { onRemove(v.meta.id) }) { Icon(Icons.Rounded.Close, "Remove from queue", tint = MaterialTheme.colorScheme.outline) }
-        }) }
+        }
+        if (onMove != null && rows.size > 1) QueueDragRow(
+            v.meta.id, queue.size, indexOf, onMove,
+            // The row under the finger follows it; only the others glide out of its way.
+            placement = { dragging ->
+                Modifier.animateItem(
+                    fadeInSpec = null, fadeOutSpec = null,
+                    placementSpec = if (dragging || still) null else androidx.compose.animation.core.spring(
+                        stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow,
+                        visibilityThreshold = androidx.compose.ui.unit.IntOffset(1, 1),
+                    ),
+                )
+            },
+        ) { handle ->
+            QueueRow(v, onClick = { onOpenVideo(v.meta.id) }, onLongClick = { onMore(v.meta.id) }, trailing = {
+                androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) { remove(); handle() }
+            })
+        }
+        else androidx.compose.foundation.layout.Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { QueueRow(v, onClick = { onOpenVideo(v.meta.id) }, onLongClick = { onMore(v.meta.id) }, trailing = remove) }
     }
 }
 
