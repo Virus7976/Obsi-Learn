@@ -1,0 +1,21 @@
+- For (all apps): a highlight's ⋮ has For a note. Pick one of your Obsidian notes (the ones picked lately first, the Obsi folder left out); next time the last one is one tap ("For My essay"). It shows as a "For My essay" chip under the note, the ⋮ turns the accent colour, and Not for My essay or the chip's × takes it off, each with Undo.
+- Highlights page: a card's ⋮ and hold sheet have For a note, and a selection's menu puts many highlights For one note at once, with Undo. Cards say "For My essay" where the tag would be.
+- It goes into the vault note as a #for/My-essay tag on that highlight, so on the computer the Clips plugin shows it first in Gather highlights for this note, and lists every note with highlights waiting.
+- Whole course (zip): a lesson that cannot be fetched no longer fails the whole zip. It is left out, the rest is saved, and the row says "Saved 41 of 42 lessons. 1 could not be fetched." with Retry, which makes a zip of just the missing ones. The notification has Retry too.
+- Highlights page: every card's ⋮ (and its hold sheet) has Save and share: a clip of that moment (from the copy on the phone, or only the part of a web file it needs when it can), a .obsi file that opens the lesson there, and the highlight as Markdown, PDF, a web page or text.
+- All apps, Save and share: failures say what to do ("No connection. Check your internet and try again.", "The phone is out of space...") instead of raw errors.
+- The last seconds of a lesson show "Next lesson in 5" with a ring that drains. Tap it (or Stop) and this lesson stops at its end instead; Go on takes that back.
+- The Highlights button under a lesson opens its study sheet: highlights and notes in the order they are said, under their chapter, notes read as text and open with a tap. While a note is open, its time button puts a link to that moment in the note (the moment playing now, if the lesson plays). Save and share sends the sheet through the export kit.
+- Podcasts: Up next puts episodes you started first, then new ones from the shows you finish most, taking turns so one busy show does not bury the rest. Queue all adds them in that order.
+- Podcasts: a show's menu has Skip intro and outro: seconds to skip at the start and end of every episode, with Here to take the place you are at. A skip says "Skipped the intro" with Undo, and the show page says what it skips.
+- Podcasts: episodes whose feed gives chapters get them the first time they play (chapter button, swipes and the chapter list work for them).
+- Podcasts: Settings > Courses and transcripts > New episodes once a day: one notification at the hour you pick with what came out since the last one. Tap it for Podcasts.
+- Daily goal (Settings > Courses and transcripts): the Stats row on Home turns into a ring that fills as you learn today, with the minutes left in it and a tick once met. Hold it for your streak, your best, and to change the goal.
+- Course page: Where was I (in the course menu, or tap the course progress bar) opens the module of the lesson you are on, glides to it and lights it for a moment.
+- Queue: drag a lesson by its handle to a new place (a screen reader gets Move up and Move down). Remove and Clear now have Undo.
+- NFC tags (all apps, on phones with NFC): Settings > NFC tags. Tap Add a tag and hold any sticker, card or key fob to the phone, name it, then add what a tap does.
+- A tag runs steps in any Obsi app on the phone: each step says which app runs it. Steps can wait on times, days, whether an ObsiTime timer runs, or the first tap of the day. A tag can take turns (tap 1 starts, tap 2 stops) or pick by time of day.
+- Write to a tag makes it open the right app even with every app closed, with no chooser. Lock the tag asks first. Run it now tests a tag. Delete, removing a step and removing a turn all have Undo.
+- While an Obsi app is open it reads tags itself, so no chooser comes up. A tag that is not set up offers Set it up (switch that off on the Tags page).
+- Tags are shared by all Obsi apps on the phone and can be saved to and loaded from the vault (Obsi/<App>/NFC tags.json) or a file.
+- NFC steps from ObsiLearn: Continue, Open a lesson, Open a course, Play the next lesson, Play the queue, Play or pause, Sleep timer, and open Podcasts, Sources, Notes, Highlights, Stats or Review.
