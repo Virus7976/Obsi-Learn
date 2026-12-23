@@ -192,4 +192,22 @@ class ExportPartsTest {
         assertNull(ExportParts.findLesson(courses, item("zz", "Alpha", "")))
         assertNull(ExportParts.findLesson(courses, item("zz", "Missing", "Course")))
     }
+
+    @Test fun aCourseZipThatMissedSomeSaysWhat() {
+        assertNull(ExportParts.partialNote(42, 0, 0))
+        assertEquals("Saved 41 of 42 lessons. 1 could not be fetched.", ExportParts.partialNote(42, 1, 0))
+        assertEquals("Saved 0 of 1 lesson. 1 could not be fetched.", ExportParts.partialNote(1, 1, 0))
+        assertEquals("Saved 8 of 10 episodes. 2 could not be fetched.", ExportParts.partialNote(10, 2, 0, podcast = true))
+        assertEquals("Saved 40 of 42 lessons. 2 lessons and 1 file could not be fetched.", ExportParts.partialNote(42, 2, 1))
+        assertEquals("Saved every lesson. 3 files could not be fetched.", ExportParts.partialNote(42, 0, 3))
+        assertEquals("Saved. 1 file could not be fetched.", ExportParts.partialNote(0, 0, 1))
+    }
+
+    @Test fun aHighlightsClipIsPaddedAndKeptInTheLesson() {
+        assertEquals(9.5 to 21.5, ExportParts.clipTimes(10.0, 21.0))
+        // A one-word highlight still makes a clip of over a second.
+        assertEquals(0.0 to 1.5, ExportParts.clipTimes(0.0, 0.0))
+        // Near the end of a 60-second lesson: it stops at the end.
+        assertEquals(58.5 to 60.0, ExportParts.clipTimes(59.0, 59.8, durationSec = 60))
+    }
 }

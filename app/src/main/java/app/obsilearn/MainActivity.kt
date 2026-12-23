@@ -86,9 +86,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** While a file is open, the volume keys can turn its pages. */
+    /** While a file is open, the volume keys can turn its pages. On a lesson, a keyboard's keys work the player. */
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
-        app.obsi.core.ui.ReaderKeys.handle(event) || super.dispatchKeyEvent(event)
+        app.obsi.core.ui.ReaderKeys.handle(event) || app.obsi.core.ui.MediaKeys.handle(event) || super.dispatchKeyEvent(event)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)

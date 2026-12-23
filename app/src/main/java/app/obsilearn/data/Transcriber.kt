@@ -91,6 +91,14 @@ data class LearnSettings(
     val podcastHidePlayed: Set<String> = emptySet(),
     /** How the Files tab is sorted: the Files tab's own sort keys ("course" first). */
     val filesSort: String = "course",
+    /** Keeps the next two lessons of what plays saved on the phone, on Wi-Fi only. */
+    val saveAhead: Boolean = false,
+    /** Clears lessons finished over a week ago off the phone, with Undo. */
+    val tidySaves: Boolean = false,
+    /** When Clear watched saves last ran, so it runs at most once a day. */
+    val tidiedAt: Long = 0L,
+    /** Coming back after a while starts a few seconds back, so the sentence makes sense again. */
+    val pickUpBack: Boolean = true,
 )
 
 class LearnSettingsStore(context: Context) : JsonFileStore<LearnSettings>(File(context.filesDir, "learn.json")) {

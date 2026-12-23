@@ -135,6 +135,7 @@ import app.obsilearn.ObsiLearnApp
 import app.obsilearn.data.Course
 import app.obsilearn.data.CourseData
 import app.obsilearn.data.CourseLists
+import app.obsilearn.data.CoursePace
 import app.obsilearn.data.CourseRounds
 import app.obsilearn.data.Lesson
 import app.obsilearn.data.Module
@@ -426,6 +427,20 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
     if (course == null) { LaunchedEffect(Unit) { onBack() }; return }
     val byId = remember(videos) { videos.associateBy { it.meta.id } }
     val p = remember(course, byId) { progressOf(course, byId) }
+    // Time left at this course's speed, and when you will likely finish at the pace you keep. Shown only when known.
+    val learnSet by app.learn.state.collectAsState()
+    val courseSpeed = learnSet.speeds[course.id] ?: 1f
+    val left = remember(course, byId, courseSpeed) {
+        CoursePace.left(
+            course.lessons, courseSpeed,
+            length = { l -> l.duration.takeIf { it > 0 } ?: byId[l.id]?.meta?.durationSec ?: 0 },
+            heard = { l -> byId[l.id]?.positionSec ?: 0.0 },
+            done = { l -> byId[l.id]?.done == true },
+        )
+    }
+    val finishBy = remember(course, byId) {
+        CoursePace.finishBy(course.lessons.mapNotNull { l -> byId[l.id]?.doneAt?.takeIf { it > 0 } }, p.total - p.done, System.currentTimeMillis())
+    }
     // Only whether the file is there: decoding every transcript to check would stall the screen.
     // Kept, so coming back to the course does not make the transcript marks blink in again.
     var transcriptsSeen by rememberSaveable(courseId) { mutableStateOf<Set<String>>(emptySet()) }
@@ -551,6 +566,11 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
                             Text(
                                 "${course.modules.size} module${if (course.modules.size == 1) "" else "s"} · ${p.percent}%" +
                                     (if (offlineCount > 0) " · $offlineCount offline" else ""),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (!p.finished && (left != null || finishBy != null)) Text(
+                                listOfNotNull(left?.let { CoursePace.leftWords(it, courseSpeed) }, finishBy?.let { "done around " + finishWords(it) })
+                                    .joinToString(" · ").replaceFirstChar { it.uppercase() },
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -931,4 +951,13 @@ private fun Files(app: ObsiLearnApp, lessonId: String, files: List<app.obsilearn
             }
         }
     }
+}
+
+/** "Friday" within the week, else "Jan 4": when a course will likely be done. */
+internal fun finishWords(at: Long, now: Long = System.currentTimeMillis()): String {
+    val day = 24L * 60 * 60 * 1000
+    val days = (at - now + day / 2) / day
+    if (days < 1) return "today"
+    val pattern = if (days < 7) "EEEE" else "MMM d"
+    return java.text.SimpleDateFormat(pattern, java.util.Locale.getDefault()).format(java.util.Date(at))
 }

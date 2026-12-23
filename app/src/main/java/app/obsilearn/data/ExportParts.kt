@@ -208,6 +208,42 @@ object ExportParts {
         }
     }.trimEnd() + "\n"
 
+    /** The tag of a lesson's video or audio in a course zip, before its id: what a retry fetches again. */
+    const val LESSON_TAG = "lesson:"
+
+    /** The tag of any other fetched file in a course zip, before its path in the zip. */
+    const val FILE_TAG = "file:"
+
+    /**
+     * What the course zip's row says when some of it could not be fetched, or null when all of it came:
+     * "Saved 41 of 42 lessons. 1 could not be fetched." [lessons] is how many lessons with a video or audio the zip
+     * tried, [missingLessons] how many of those failed, [missingFiles] how many other files (captions, PDFs) did.
+     */
+    fun partialNote(lessons: Int, missingLessons: Int, missingFiles: Int, podcast: Boolean = false): String? {
+        if (missingLessons <= 0 && missingFiles <= 0) return null
+        val noun = if (podcast) "episode" else "lesson"
+        fun many(n: Int, word: String) = if (n == 1) "1 $word" else "$n ${word}s"
+        val files = if (missingFiles > 0) many(missingFiles, "file") else ""
+        if (missingLessons <= 0) {
+            val saved = if (lessons > 0) "Saved every $noun. " else "Saved. "
+            return saved + "$files could not be fetched."
+        }
+        val head = "Saved ${lessons - missingLessons} of ${many(lessons, noun)}."
+        val tail = if (missingFiles > 0) "${many(missingLessons, noun)} and $files could not be fetched." else "$missingLessons could not be fetched."
+        return "$head $tail"
+    }
+
+    /** A clip of a highlight starts this much before its first word and ends this much after its last. */
+    const val CLIP_PAD = 0.5
+
+    /** From and to of a clip of a highlight from [startSec] to [endSec], padded and kept inside [durationSec] when known. */
+    fun clipTimes(startSec: Double, endSec: Double, durationSec: Int = 0): Pair<Double, Double> {
+        val from = (startSec - CLIP_PAD).coerceAtLeast(0.0)
+        var to = maxOf(endSec, startSec + 1.0) + CLIP_PAD
+        if (durationSec > 0) to = to.coerceAtMost(durationSec.toDouble())
+        return from to maxOf(to, from + 0.5)
+    }
+
     /** A zip path as a Markdown link target: spaces and brackets escaped, slashes kept. */
     fun mdPath(path: String): String = path.split('/').joinToString("/") { p ->
         p.replace("%", "%25").replace(" ", "%20").replace("(", "%28").replace(")", "%29").replace("[", "%5B").replace("]", "%5D").replace("#", "%23")

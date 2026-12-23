@@ -134,6 +134,9 @@ fun LearnSettingsScreen(onBack: () -> Unit) {
                 ListRow("Go on to the next lesson", "A reading lesson waits for you to open it.", onClick = { set { it.copy(autoNext = !it.autoNext) } }) {
                     Toggle(l.autoNext) { v -> set { it.copy(autoNext = v) } }
                 }
+                ListRow("Start a little back", "After a break, a lesson goes back a few seconds so you know where you were.", onClick = { set { it.copy(pickUpBack = !it.pickUpBack) } }) {
+                    Toggle(l.pickUpBack) { v -> set { it.copy(pickUpBack = v) } }
+                }
                 ListRow("Small window when you leave", "A video goes on in a small window over other apps.", onClick = { set { it.copy(pictureInPicture = !it.pictureInPicture) } }) {
                     Toggle(l.pictureInPicture) { v -> set { it.copy(pictureInPicture = v) } }
                 }
@@ -193,6 +196,12 @@ fun LearnSettingsScreen(onBack: () -> Unit) {
                 ListRow("On this phone", value = if (saved.isEmpty()) "None" else "${saved.size} · $size")
                 ListRow("Wi-Fi only", "Saving lessons and getting the speech model never use mobile data.", onClick = { set { it.copy(wifiOnly = !it.wifiOnly) } }) {
                     Toggle(l.wifiOnly) { v -> set { it.copy(wifiOnly = v) } }
+                }
+                ListRow("Save the next lessons", "On Wi-Fi, the two lessons after the one playing are saved too.", onClick = { set { it.copy(saveAhead = !it.saveAhead) } }) {
+                    Toggle(l.saveAhead) { v -> set { it.copy(saveAhead = v) } }
+                }
+                ListRow("Clear watched lessons", "Lessons done over a week ago come off the phone. Undo puts them back.", onClick = { val v = !l.tidySaves; set { it.copy(tidySaves = v) }; if (v) app.tidyWatched() }) {
+                    Toggle(l.tidySaves) { v -> set { it.copy(tidySaves = v) }; if (v) app.tidyWatched() }
                 }
                 if (saved.isNotEmpty()) ListRow("Remove all offline copies", titleColor = scheme.error, onClick = { confirmRemove = true })
             }

@@ -150,6 +150,8 @@ fun HomeScreen(
     /** The Add button, so the add sheet grows out of it. */
     val addOrigin = rememberSheetOrigin()
     var searchOpen by remember { mutableStateOf(false) }
+    /** Words search opens with: the last search, after a hold on the search button. */
+    var searchStart by remember { mutableStateOf("") }
     var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var actionsMeta by remember { mutableStateOf<VideoMeta?>(null) }
     var newPlaylistOpen by remember { mutableStateOf(false) }
@@ -337,7 +339,7 @@ fun HomeScreen(
                     // Small round buttons, like Apple's. Search sits by the tabs when there are tabs.
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(end = 12.dp)) {
                         Box(Modifier.sheetOrigin(addOrigin)) { RoundButton(Icons.Rounded.Add, "Add a course") { addOpen = true } }
-                        if (visibleTabs.size <= 1) RoundButton(Icons.Rounded.Search, "Search everything") { searchOpen = true }
+                        if (visibleTabs.size <= 1) RoundButton(Icons.Rounded.Search, "Search everything", onLongClick = { searchStart = settings.recentSearches.firstOrNull().orEmpty(); searchOpen = true }, onLongClickLabel = "Search again") { searchStart = ""; searchOpen = true }
                         // A ring while an update downloads, a dot when one is out or ready to install. Otherwise a ring
                         // while a long job runs, like linking past items: the update ring wins. The update sheet grows out of it.
                         val mark = rememberUpdateMark()
@@ -493,7 +495,8 @@ fun HomeScreen(
         )
 
         if (searchOpen) LibrarySearchSheet(
-            onDismiss = { searchOpen = false },
+            startWith = searchStart,
+            onDismiss = { searchOpen = false; searchStart = "" },
             onOpenPlaylist = { id -> query = ""; page = null; tab = "library"; openPlaylist = id },
         )
 
@@ -539,7 +542,8 @@ fun HomeScreen(
         val still = reduceMotion()
         HomeDock(
             listen = remember { ReadAloud.get(ctx) },
-            onSearch = { searchOpen = true },
+            onSearch = { searchStart = ""; searchOpen = true },
+            onSearchHold = { searchStart = settings.recentSearches.firstOrNull().orEmpty(); searchOpen = true },
             media = { NowPlayingBar(Modifier, onOpen) },
             tabs = if (tabbed) ({
                 BottomTabs(

@@ -402,7 +402,7 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
         app.obsi.core.player.SeenScreens.watch(this) { seen -> player.setSeen(seen); if (!seen) player.savePosition() }
         // Opening the app reads again, quietly, each source last read over six hours ago that the phone can reach now.
         androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
-            override fun onStart(owner: androidx.lifecycle.LifecycleOwner) { refreshStale() }
+            override fun onStart(owner: androidx.lifecycle.LifecycleOwner) { refreshStale(); tidyWatched() }
         })
         // Save by itself at the first highlight, and keep clipped notes up to date. See NoteKeeper.
         app.obsi.core.data.NoteKeeper.watch(
@@ -422,6 +422,16 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
         player.onSpeed = { id, speed ->
             val cid = courses.find(id)?.first?.id
             if (cid != null && !player.speedIsTemporary && learn.value.speeds[cid] != speed) learn.update { it.copy(speeds = it.speeds + (cid to speed)) }
+        }
+        // The sleep timer fades out, and a shake gives it the same time again.
+        app.obsi.core.player.SleepShake.watch(this, player, appScope)
+        // Played again after a long pause: a few seconds back, so the sentence makes sense again.
+        app.obsi.core.player.PickUp.watch(player, appScope) { learn.value.pickUpBack }
+        // A lesson that starts playing gets the next two saved behind it, when that is on.
+        appScope.launch {
+            player.state.map { it.videoId to it.playing }.distinctUntilChanged().collect { (id, playing) ->
+                if (id != null && playing) runCatching { saveAhead(id) }
+            }
         }
         // The reminder alarm follows the settings.
         appScope.launch {
@@ -818,6 +828,56 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
         return if (i < 0) null else all.getOrNull(i + 1)
     }
 
+    /**
+     * Settings › Courses and transcripts › Save the next lessons: keeps the two lessons after [id] on the phone,
+     * quietly, and only on Wi-Fi (whatever Wi-Fi only says), so it never spends mobile data by itself.
+     */
+    fun saveAhead(id: String) {
+        if (!learn.value.saveAhead || app.obsi.core.data.Network.paysForData(this)) return
+        val c = courses.find(id)?.first ?: return
+        if (inPrivateFolder(c)) return
+        val ids = app.obsilearn.data.SaveAhead.pick(c.lessons, id, { library.get(it)?.done == true }, { offline.has(it) || it in offline.progress.value })
+        if (ids.isEmpty()) return
+        // The same kind of copy as this lesson's own, else the full video.
+        offline.saveAll(ids, audioOnly = offline.mode(id) == "audio", quiet = true)
+    }
+
+    /**
+     * Settings › Courses and transcripts › Clear watched saves: once a day, lessons finished over a week ago
+     * come off the phone. What the last clear took goes for good first; this clear's lessons wait aside, so
+     * the notice's Undo puts them back at once.
+     */
+    fun tidyWatched(now: Long = System.currentTimeMillis()) {
+        val l = learn.value
+        if (!l.tidySaves || now - l.tidiedAt < 20L * 60 * 60 * 1000) return
+        learn.update { it.copy(tidiedAt = now) }
+        appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            offline.purgeHeld()
+            val keep = buildSet {
+                player.state.value.videoId?.let { add(it) }
+                addAll(queue.ids.value)
+                addAll(app.obsilearn.ui.privateLessonIds(this@ObsiLearnApp))
+            }
+            val due = app.obsilearn.data.TidySaves.due(offline.saved.value.keys, library.videos.value.associateBy { it.meta.id }, keep, now)
+            if (due.isEmpty()) return@launch
+            val (taken, mb) = offline.hold(due)
+            if (taken.isEmpty()) return@launch
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                app.obsilearn.ui.CourseNotice.post(app.obsilearn.data.TidySaves.said(taken.size, mb)) { offline.unhold(taken) }
+            }
+        }
+    }
+
+    /**
+     * Where a lesson starts when you go back to it: the start once done, else your place, a few seconds back
+     * after a break (Settings › Courses and transcripts › Start a little back).
+     */
+    fun startOf(v: app.obsilearn.data.SavedVideo, now: Long = System.currentTimeMillis()): Double = when {
+        v.done -> 0.0
+        learn.value.pickUpBack -> app.obsi.core.player.PickUp.startSec(v.resumeSec, v.playedAt, now)
+        else -> v.resumeSec
+    }
+
     /** The lesson before this one in its course, or null at the start. */
     fun prevLesson(id: String): app.obsilearn.data.Lesson? {
         val c = courses.find(id)?.first ?: return null
@@ -838,14 +898,14 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
     fun upcoming(current: String): PlayerHost.Upcoming? {
         val queued = queue.ids.value.filter { it != current && playable(it) }
         queued.asSequence().mapNotNull { library.get(it) }.firstOrNull()?.let { v ->
-            return PlayerHost.Upcoming(v.meta.id, v.meta.title, v.meta.author, v.resumeSec.takeIf { !v.done } ?: 0.0)
+            return PlayerHost.Upcoming(v.meta.id, v.meta.title, v.meta.author, startOf(v))
         }
         if (queued.isNotEmpty()) return null
         if (!learn.value.autoNext) return null
         val n = nextToPlay(current) ?: return null
         if (n.media.isBlank()) return null
         val v = library.get(n.id) ?: return null
-        return PlayerHost.Upcoming(n.id, v.meta.title, v.meta.author, v.resumeSec.takeIf { !v.done } ?: 0.0)
+        return PlayerHost.Upcoming(n.id, v.meta.title, v.meta.author, startOf(v))
     }
 
     private fun playNextInCourse(endedId: String) {
@@ -853,7 +913,7 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
         val n = nextToPlay(endedId) ?: return
         if (n.media.isBlank()) { nextReading.value = n.id; return }
         val v = library.get(n.id) ?: return
-        player.load(n.id, v.meta.title, v.meta.author, v.resumeSec.takeIf { !v.done } ?: 0.0, force = true)
+        player.load(n.id, v.meta.title, v.meta.author, startOf(v), force = true)
         advanced.tryEmit(n.id)
     }
 
@@ -1086,7 +1146,7 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
             // A reading lesson or a file has nothing to play.
             if (!playable(id)) continue
             // Starts where you stopped, like opening it yourself.
-            player.load(id, v.meta.title, v.meta.author, v.resumeSec.takeIf { !v.done } ?: 0.0, force = true)
+            player.load(id, v.meta.title, v.meta.author, startOf(v), force = true)
             advanced.tryEmit(id)
             return
         }
@@ -1174,7 +1234,7 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
         if (!playable(item)) return false
         val v = library.get(item) ?: return false
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-            player.load(item, v.meta.title, v.meta.author, v.resumeSec.takeIf { !v.done } ?: 0.0, force = true)
+            player.load(item, v.meta.title, v.meta.author, startOf(v), force = true)
             advanced.tryEmit(item)
         }
         return true

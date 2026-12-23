@@ -151,10 +151,70 @@ class Offline(private val context: Context, private val store: CourseStore) {
         _files.value = scanFiles()
     }
 
+    /** Lessons taken off the phone by Clear watched saves: kept here until the next clear, so Undo puts them back. */
+    private val heldDir get() = File(context.filesDir, "offline-held").also { it.mkdirs() }
+
+    /**
+     * Takes [ids] off the phone, but keeps their files aside so [unhold] can put them back at once. A lesson
+     * being saved now is left alone. Returns the ids taken and the space they free, in MB.
+     */
+    fun hold(ids: Collection<String>): Pair<List<String>, Double> {
+        val taken = ArrayList<String>()
+        var mb = 0.0
+        ids.forEach { id ->
+            if (id in jobs || id in _progress.value || !has(id)) return@forEach
+            mb += sizeMb(id)
+            listOf(file(id, "video"), file(id, "audio"), list(id)).filter { it.exists() }.forEach { f ->
+                val to = File(heldDir, f.name)
+                if (!f.renameTo(to)) { f.copyTo(to, overwrite = true); f.delete() }
+            }
+            taken += id
+        }
+        if (taken.isNotEmpty()) {
+            _saved.update { it - taken.toSet() }
+            _files.value = scanFiles()
+        }
+        return taken to mb
+    }
+
+    /** Puts lessons taken by [hold] back on the phone, as they were. */
+    fun unhold(ids: Collection<String>) {
+        ids.forEach { id ->
+            listOf("video", "audio", "files").map { File(heldDir, "$id.$it") }.filter { it.exists() }.forEach { f ->
+                val to = File(dir, f.name)
+                if (!f.renameTo(to)) { f.copyTo(to, overwrite = true); f.delete() }
+            }
+        }
+        _saved.value = scan()
+        _files.value = scanFiles()
+    }
+
+    /**
+     * Deletes for good what [hold] kept aside: the media, and the lessons' files that no lesson still on the
+     * phone lists (a module's file can belong to several lessons).
+     */
+    fun purgeHeld() {
+        val held = heldDir.listFiles().orEmpty()
+        if (held.isEmpty()) return
+        val stillUsed = dir.listFiles().orEmpty().filter { it.name.endsWith(".files") }
+            .flatMap { f -> runCatching { f.readLines() }.getOrDefault(emptyList()).filter { it.isNotBlank() }.map { nameOf(it) } }.toSet()
+        held.forEach { f ->
+            if (f.name.endsWith(".files")) {
+                runCatching { f.readLines() }.getOrDefault(emptyList()).filter { it.isNotBlank() }.map { nameOf(it) }
+                    .filter { it !in stillUsed }.forEach { File(filesDir, it).delete() }
+            }
+            f.delete()
+        }
+    }
+
     private fun toast(text: String) = main.post { android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show() }
 
-    /** Saves lessons in the background, one after another. [audioOnly] keeps only the sound. */
-    fun saveAll(ids: List<String>, audioOnly: Boolean) {
+    /**
+     * Saves lessons in the background, one after another. [audioOnly] keeps only the sound. [quiet] says nothing
+     * and marks no failure: for lessons saved ahead by themselves, which simply try again next time.
+     */
+    fun saveAll(ids: List<String>, audioOnly: Boolean, quiet: Boolean = false) {
+        fun toast(text: String) { if (!quiet) this.toast(text) }
         // Lessons saved before transcripts were kept get theirs now.
         fillTranscripts(ids.filter { has(it) })
         // A lesson with a video saves the video and its files. A reading lesson saves only its files.
@@ -167,7 +227,7 @@ class Offline(private val context: Context, private val store: CourseStore) {
         // On mobile data with Wi-Fi only on: lessons on the phone's own folders still save, the rest wait.
         val waiting = todo.filter { waitsForWifi(it) }
         if (waiting.isNotEmpty()) {
-            _failed.update { m -> m + waiting.associateWith { app.obsi.core.data.Network.waitsForWifi("Settings › Courses and transcripts") } }
+            if (!quiet) _failed.update { m -> m + waiting.associateWith { app.obsi.core.data.Network.waitsForWifi("Settings › Courses and transcripts") } }
             toast(app.obsi.core.data.Network.waitsForWifi("Settings › Courses and transcripts"))
             todo = todo - waiting.toSet()
             if (todo.isEmpty()) return
@@ -187,7 +247,7 @@ class Offline(private val context: Context, private val store: CourseStore) {
                         if (media.isBlank() && kept == 0) error("Its files could not be saved.")
                     }
                         .onSuccess { _saved.update { m -> m + (id to if (media.isBlank()) "files" else if (audioOnly) "audio" else "video") } }
-                        .onFailure { e -> if (e !is kotlinx.coroutines.CancellationException) _failed.update { m -> m + (id to (e.message ?: "Could not save it.")) } }
+                        .onFailure { e -> if (!quiet && e !is kotlinx.coroutines.CancellationException) _failed.update { m -> m + (id to (e.message ?: "Could not save it.")) } }
                 } finally {
                     _progress.update { it - id }
                     jobs.remove(id)

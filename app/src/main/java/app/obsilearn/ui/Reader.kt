@@ -293,7 +293,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     // Start the audio right away. The transcript can arrive later.
     LaunchedEffect(videoId) {
         // A highlight picked in search starts at that highlight, even near the end.
-        val start = app.pendingSeek.value?.takeIf { it.first == videoId }?.second ?: video.resumeSec
+        val start = app.pendingSeek.value?.takeIf { it.first == videoId }?.second ?: app.startOf(video).takeIf { !video.done } ?: video.resumeSec
         app.player.load(videoId, video.meta.title, video.meta.author, start)
     }
 
@@ -481,6 +481,22 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     val nav = LocalNav.current
     val prevHere = remember(videoId) { app.prevLesson(videoId) }
     val nextHere = remember(videoId) { app.nextLesson(videoId) }
+    // A keyboard on a tablet or Chromebook: the keys of the big video sites. ? lists them.
+    var showKeys by remember { mutableStateOf(false) }
+    MediaKeys.Listen { a ->
+        val mine = ps.value.videoId == videoId
+        when (a) {
+            MediaKeys.Action.Toggle -> if (mine) app.player.toggle() else app.player.load(videoId, video.meta.title, video.meta.author, app.startOf(video), force = true)
+            is MediaKeys.Action.Skip -> if (mine) app.player.skip(a.sec)
+            is MediaKeys.Action.Jump -> if (mine) ps.value.durationSec.takeIf { it > 0 }?.let { app.player.seekTo(it * a.fraction) }
+            is MediaKeys.Action.Speed -> if (mine) app.player.setSpeed(MediaKeys.stepSpeed(ps.value.speed, a.faster))
+            MediaKeys.Action.Next -> nextHere?.let { nav.openVideo(it.id) }
+            MediaKeys.Action.Previous -> prevHere?.let { nav.openVideo(it.id) }
+            MediaKeys.Action.FullScreen -> if (pictureOn) stage.toggle()
+            MediaKeys.Action.Help -> showKeys = true
+        }
+    }
+    if (showKeys) MediaKeys.HelpDialog { showKeys = false }
     // A reading lesson waiting after an ended lesson belongs to that lesson's screen only.
     DisposableEffect(videoId) {
         onDispose { if (app.nextReading.value != null && app.nextReading.value == nextHere?.id) app.nextReading.value = null }

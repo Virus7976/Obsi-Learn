@@ -34,13 +34,18 @@ import app.obsi.core.export.Captions
 import app.obsi.core.export.ChunkDownload
 import app.obsi.core.export.ExportNames
 import app.obsi.core.export.ExportOption
+import app.obsi.core.export.analyzeOptions
 import app.obsi.core.export.ExportPanel
 import app.obsi.core.export.ExportPictures
 import app.obsi.core.export.ExportSave
+import app.obsi.core.export.HighlightExport
+import app.obsi.core.export.RangeClip
+import app.obsi.core.data.Highlight
 import app.obsi.core.export.ExportSheet
 import app.obsi.core.export.ExportZip
 import app.obsi.core.export.MediaJoin
 import app.obsi.core.export.ObsiFile
+import app.obsi.core.export.exportPartly
 import app.obsi.core.ui.SheetOrigin
 import app.obsilearn.ObsiLearnApp
 import app.obsilearn.data.Course
@@ -229,6 +234,7 @@ object LearnExport {
             if (n > 0) out += ExportOption.document(
                 doc.onlyHighlights().copy(title = "$title highlights"), group = if (n == 1) "Highlight" else "Highlights", prefix = "hl-", pictures = null,
             )
+            out += analyzeOptions(app, doc, itemKey = "learn:$id")
         }
 
         // Obsi: the .obsi file, and the note in the vault.
@@ -276,6 +282,69 @@ object LearnExport {
         }
     }
 
+    // ------------------------------------------------------------------ one highlight
+
+    /**
+     * Save and share for one highlight on the Highlights page: a clip of that moment (from the copy on the phone with
+     * no download, else only the part of the web file it needs when the file allows, else the whole file) and a
+     * `.obsi` file that opens the lesson there with this highlight. Core adds the highlight as text after these.
+     */
+    fun highlightOptions(app: ObsiLearnApp, id: String, h: Highlight): List<ExportOption> {
+        val v = app.library.get(id) ?: return emptyList()
+        val meta = v.meta
+        val here = if (meta.isFile) app.courses.find(meta.parent) else app.courses.find(id)
+        val course = here?.first
+        val module = here?.second
+        val lesson = if (meta.isFile) null else here?.third
+        val title = meta.title.ifBlank { lesson?.title.orEmpty() }.ifBlank { "Lesson" }
+        val placeName = if (meta.isFile) "" else ExportNames.clock(h.startSec)
+        val name = listOf(title, placeName.replace(':', '.')).filter { it.isNotBlank() }.joinToString(" ")
+        val out = ArrayList<ExportOption>()
+
+        if (lesson != null && !h.picture && lesson.media.isNotBlank()) {
+            val (from, to) = ExportParts.clipTimes(h.startSec, h.endSec, lesson.duration.takeIf { it > 0 } ?: meta.durationSec)
+            val label = "Clip ${ExportNames.clock(from)} to ${ExportNames.clock(to)}"
+            val words = h.text.trim().replace(Regex("\\s+"), " ")
+            val about = "\u201C" + (if (words.length > 70) words.take(70).trimEnd() + "\u2026" else words) + "\u201D"
+            val ext = ExportParts.mediaExt(lesson)
+            val video = lesson.kind == "video" && ExportParts.isVideo(ext)
+            val sid = course?.sourceId.orEmpty()
+            val saved = offlineFile(app, id, "video") ?: offlineFile(app, id, "audio")
+            val savedIsVideo = saved != null && offlineFile(app, id, "video") != null && video
+            // MP4 family only: the phone cuts those without making them again.
+            val cuttable = ExportParts.soundAsM4a(ext) || ext == "m4a"
+            if (saved != null && (saved.extension.lowercase() in setOf("mp4", "m4a", "m4v", "mov", "3gp"))) {
+                if (savedIsVideo) out += ExportOption.clip("hl-clip-mp4", "$label (MP4)", about, "mp4", from, to, input = { _, p -> p(1f); saved }, name = name, group = "Clip")
+                out += ExportOption.clip("hl-clip-m4a", "$label (M4A)", about, "m4a", from, to, input = { _, p -> p(1f); saved }, name = name, group = "Clip")
+            } else if (cuttable) {
+                val web = webOf(app, sid, lesson.media)
+                val key = Integer.toHexString(lesson.id.hashCode())
+                val whole: suspend (Context, (Float) -> Unit) -> File = { ctx, p ->
+                    val f = ExportSave.workFile(ctx, "hlclip-$key.$ext")
+                    fetchToFile(app, sid, lesson.media, lesson.size, f, p)
+                    ChunkDownload.discard(f)
+                    f
+                }
+                // A web file is read for its index first: a fragmented MP4 then downloads only the clip's seconds.
+                val streams = web?.let { (url, headers) -> listOf(RangeClip.Stream(ChunkDownload.Source(url, headers), key = "learn:${lesson.id}")) }.orEmpty()
+                val size = lesson.size.takeIf { it > 0 }
+                if (video) out += ExportOption.rangeClip("hl-clip-mp4", "$label (MP4)", about, "mp4", from, to, streams, whole, size, name = name, group = "Clip")
+                out += ExportOption.rangeClip("hl-clip-m4a", "$label (M4A)", about, "m4a", from, to, streams, whole, size, name = name, group = "Clip")
+            }
+        }
+
+        val publicMedia = lesson?.media?.takeIf {
+            val kind = course?.let { c -> app.courses.source(c.sourceId)?.kind }
+            (kind == "links" || kind == "feed") && (it.startsWith("http://", true) || it.startsWith("https://", true))
+        }.orEmpty()
+        val item = ExportParts.obsiItem(v, course?.title.orEmpty(), module?.title.orEmpty(), lesson?.kind.orEmpty(), publicMedia).copy(
+            highlights = listOf(h),
+            place = if (meta.isFile) ObsiFile.Place(word = h.startSec.toInt()) else ObsiFile.Place(sec = h.startSec),
+        )
+        out += HighlightExport.named(ExportOption.obsi(item), name)
+        return out
+    }
+
     // ------------------------------------------------------------------ a course
 
     /** Every row for a whole course or podcast show. Reads which lessons have transcripts: call off the main thread. */
@@ -291,7 +360,7 @@ object LearnExport {
             "course-zip", if (podcast) "Every episode (zip)" else "Whole course (zip)",
             if (podcast) "Every episode with its notes and an index" else "Every lesson with its files, notes and an index",
             Icons.Rounded.FolderZip, "zip", size = ExportNames.size(total.takeIf { it > 0 })?.let { "about $it" }, name = course.title, group = "Course",
-        ) { ctx, o, progress -> ExportZip.write(o, courseEntries(app, ctx, course, media = true), progress) }
+        ) { ctx, o, progress -> zipCourse(app, ctx, course, podcast, o, progress, only = null) }
         if (anyNotes) out += ExportOption(
             "notes-zip", "Notes for Obsidian (zip)", "One note per lesson with its transcript and highlights, captions and an index",
             Icons.AutoMirrored.Rounded.Notes, "zip", name = "${course.title} notes", group = "Course",
@@ -307,11 +376,41 @@ object LearnExport {
     }
 
     /**
+     * Writes the whole course zip, or with [only] just the lessons and files a last zip left out (their tags). A lesson
+     * or file that cannot be fetched is left out and the rest is saved: the row then says "Saved 41 of 42 lessons. 1
+     * could not be fetched." with a Retry that makes a zip of the missing ones. Fails when not one lesson came.
+     */
+    private suspend fun zipCourse(
+        app: ObsiLearnApp, ctx: Context, course: Course, podcast: Boolean, out: OutputStream, progress: (Float) -> Unit, only: Set<String>?,
+    ) {
+        val entries = courseEntries(app, ctx, course, media = true, only = only)
+        if (entries.isEmpty()) throw IOException("Nothing left to fetch. Every ${if (podcast) "episode" else "lesson"} is there.")
+        val report = ExportZip.write(out, entries, progress)
+        val lessons = entries.filter { it.tag.startsWith(ExportParts.LESSON_TAG) }.map { it.tag }.distinct()
+        val missing = report.skippedTags
+        val missingLessons = missing.count { it.startsWith(ExportParts.LESSON_TAG) }
+        val missingFiles = missing.size - missingLessons
+        if (lessons.isNotEmpty() && missingLessons == lessons.size) {
+            throw IOException("Could not fetch any ${if (podcast) "episode" else "lesson"}. ${report.skipped.first().why}")
+        }
+        val note = ExportParts.partialNote(lessons.size, missingLessons, missingFiles, podcast) ?: return
+        val again = missing.toSet()
+        exportPartly(note, ExportOption(
+            "course-zip-missing", if (podcast) "Missing episodes (zip)" else "Missing lessons (zip)", "Only what could not be fetched",
+            Icons.Rounded.FolderZip, "zip", name = "${course.title} missing", group = "Course",
+        ) { c, o, p -> zipCourse(app, c, course, podcast, o, p, only = again) })
+    }
+
+    /**
      * What goes in a course zip, `index.md` first: per lesson its video or audio ([media]), its note (transcript and
      * highlights), captions, the notes of its files' highlights and its files ([media]); then each module's loose
      * files ([media]). Without [media] it is the notes alone, for a vault.
+     *
+     * Everything fetched is optional: one lesson that fails is left out, not the whole zip. A lesson's media is tagged
+     * [ExportParts.LESSON_TAG] and its id, a file [ExportParts.FILE_TAG] and its path. With [only] (such tags) the zip
+     * holds just those, for a retry.
      */
-    private suspend fun courseEntries(app: ObsiLearnApp, ctx: Context, course: Course, media: Boolean): List<ExportZip.Entry> = withContext(Dispatchers.IO) {
+    private suspend fun courseEntries(app: ObsiLearnApp, ctx: Context, course: Course, media: Boolean, only: Set<String>? = null): List<ExportZip.Entry> = withContext(Dispatchers.IO) {
         val items = app.library.loadedVideos().associateBy { it.meta.id }
         val fileItems = items.values.filter { it.meta.isFile && ExportParts.marks(it) > 0 }.groupBy { it.meta.parent }
         val paths = ExportParts.lessonPaths(course)
@@ -323,17 +422,19 @@ object LearnExport {
                 val base = paths[l.id] ?: continue
                 val list = links.getOrPut(l.id) { ArrayList() }
                 val v = items[l.id]
-                val lines = ExportParts.captionLines(app.library.loadTranscript(l.id)?.cues.orEmpty())
-                if (v != null && (lines.isNotEmpty() || ExportParts.marks(v) > 0)) {
+                val lines = if (only != null) emptyList() else ExportParts.captionLines(app.library.loadTranscript(l.id)?.cues.orEmpty())
+                fun wanted(tag: String) = only == null || tag in only
+                if (only == null && v != null && (lines.isNotEmpty() || ExportParts.marks(v) > 0)) {
                     entries += ExportZip.Entry.text("$base.md", ExportParts.lessonDoc(v, course.title, m.title, l, lines).markdown())
                     list += ExportParts.Link("Notes", "$base.md")
                 }
-                if (media && l.media.isNotBlank()) {
+                if (media && l.media.isNotBlank() && wanted(ExportParts.LESSON_TAG + l.id)) {
                     val ext = ExportParts.mediaExt(l)
                     val path = "$base.$ext"
                     val whole = offlineFile(app, l.id, "video") ?: if (l.kind != "video") offlineFile(app, l.id, "audio") else null
-                    entries += if (whole != null) ExportZip.Entry.file(path, whole)
-                    else ExportZip.Entry(path, l.size.takeIf { it > 0 } ?: -1) { o -> fetchTo(app, ctx, sid, l.media, l.size, "zip-" + Integer.toHexString(l.id.hashCode()), o) {} }
+                    entries += (if (whole != null) ExportZip.Entry.file(path, whole)
+                    else ExportZip.Entry(path, l.size.takeIf { it > 0 } ?: -1) { o -> fetchTo(app, ctx, sid, l.media, l.size, "zip-" + Integer.toHexString(l.id.hashCode()), o) {} })
+                        .optional(ExportParts.LESSON_TAG + l.id)
                     list += ExportParts.Link(if (l.kind == "video" && !ExportParts.isAudio(ext)) "Video" else "Audio", path)
                 }
                 if (lines.isNotEmpty()) {
@@ -341,10 +442,12 @@ object LearnExport {
                     list += ExportParts.Link("Captions", "$base.srt")
                 } else if (media && l.subs.isNotBlank()) {
                     val path = "$base." + (ExportParts.extOf(l.subs) ?: "srt")
-                    entries += ExportZip.Entry(path) { o -> app.courses.open(sid, l.subs).use { copyStream(it, o, -1) {} } }
-                    list += ExportParts.Link("Captions", path)
+                    if (wanted(ExportParts.FILE_TAG + path)) {
+                        entries += ExportZip.Entry(path) { o -> app.courses.open(sid, l.subs).use { copyStream(it, o, -1) {} } }.optional(ExportParts.FILE_TAG + path)
+                        list += ExportParts.Link("Captions", path)
+                    }
                 }
-                fileItems[l.id].orEmpty().forEach { f ->
+                if (only == null) fileItems[l.id].orEmpty().forEach { f ->
                     val path = "$base - ${safe(f.meta.title)} highlights.md"
                     entries += ExportZip.Entry.text(path, ExportParts.lessonDoc(f, course.title, m.title, null, emptyList()).markdown())
                     list += ExportParts.Link("${f.meta.title} highlights", path)
@@ -356,7 +459,9 @@ object LearnExport {
                     }
                     own.forEach { (uri, t, ext) ->
                         val path = "$base - ${safe(t.ifBlank { "File" })}" + if (ext.isBlank()) "" else ".$ext"
+                        if (!wanted(ExportParts.FILE_TAG + path)) return@forEach
                         entries += ExportZip.Entry(path) { o -> withContext(Dispatchers.IO) { app.localFile(sid, uri) }.inputStream().use { copyStream(it, o, -1) {} } }
+                            .optional(ExportParts.FILE_TAG + path)
                         list += ExportParts.Link(t.ifBlank { "File" }, path)
                     }
                 }
@@ -365,11 +470,13 @@ object LearnExport {
                 val folder = ExportParts.moduleFolder(course, m)
                 m.resources.forEach { r ->
                     val path = folder + safe(r.title.ifBlank { "File" }) + if (r.ext.isBlank()) "" else ".${r.ext}"
+                    if (only != null && ExportParts.FILE_TAG + path !in only) return@forEach
                     entries += ExportZip.Entry(path, r.size.takeIf { it > 0 } ?: -1) { o -> withContext(Dispatchers.IO) { app.localFile(sid, r.uri) }.inputStream().use { copyStream(it, o, -1) {} } }
+                        .optional(ExportParts.FILE_TAG + path)
                 }
             }
         }
-        listOf(ExportZip.Entry.text("index.md", ExportParts.indexMd(course, items, links))) + entries
+        if (only != null) entries else listOf(ExportZip.Entry.text("index.md", ExportParts.indexMd(course, items, links))) + entries
     }
 
     // ------------------------------------------------------------------ Obsidian

@@ -46,6 +46,8 @@ fun HighlightsScreen(onBack: () -> Unit, courseId: String? = null) {
         onRestore = { id, h -> app.library.edit(id) { v -> v.copy(highlights = v.highlights + h) } },
         emptyHint = "Hold a word in a lesson or a file to highlight it. Everything you highlight or note shows up here.",
         canExport = true,
+        // Each card's Save and share: a clip of that moment and a .obsi file that opens the lesson there.
+        saveShare = { src, h -> LearnExport.highlightOptions(app, src.id, h) },
         // Memorize puts a highlight into Review; Edit note, Tags and Colour change it here and in its note.
         reviews = app.reviews,
         onEdit = { id, hid, change ->
