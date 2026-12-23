@@ -418,9 +418,10 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
         player.onPosition = { id, sec -> library.setPlace(id, sec) }
         // Each course keeps its own speed: set it once, and every lesson of that course plays at it.
         player.speedFor = { id -> courses.find(id)?.first?.id?.let { learn.value.speeds[it] } }
+        // A short-lived speed (2x while the picture is held down) is never kept as the course's speed.
         player.onSpeed = { id, speed ->
             val cid = courses.find(id)?.first?.id
-            if (cid != null && learn.value.speeds[cid] != speed) learn.update { it.copy(speeds = it.speeds + (cid to speed)) }
+            if (cid != null && !player.speedIsTemporary && learn.value.speeds[cid] != speed) learn.update { it.copy(speeds = it.speeds + (cid to speed)) }
         }
         // The reminder alarm follows the settings.
         appScope.launch {
@@ -438,6 +439,8 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
             }
         }
         seedFromBundledClipperSettings()
+        // A .obsi file from Save and share opens its lesson here, with its highlights.
+        app.obsilearn.ui.LearnExport.install(this)
         // No update check here: SelfUpdate looks when the app comes to the front, so a start by a widget or the
         // player in the background never goes to the network.
     }

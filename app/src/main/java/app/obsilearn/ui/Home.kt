@@ -271,11 +271,13 @@ fun HomeScreen(
     fun toggleDone(id: String) {
         val was = videos.firstOrNull { it.meta.id == id }?.done ?: return
         app.setDone(id, !was)
-        scope.launch {
-            snackbar.currentSnackbarData?.dismiss()
-            val r = snackbar.showSnackbar(if (was) "Marked as not done" else "Marked as done", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
-            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) app.setDone(id, was)
-        }
+        scope.undoNotice(snackbar, if (was) "Marked as not done" else "Marked as done") { app.setDone(id, was) }
+    }
+    // A swipe left on a library row pins it to the top of Home, or unpins it. Undo puts it back.
+    fun togglePin(id: String) {
+        val was = videos.firstOrNull { it.meta.id == id }?.pinned ?: return
+        app.library.edit(id) { it.copy(pinned = !was) }
+        scope.undoNotice(snackbar, if (was) "Unpinned" else "Pinned") { app.library.edit(id) { it.copy(pinned = was) } }
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -366,7 +368,7 @@ fun HomeScreen(
             if (browsing && resumeAll.isNotEmpty()) {
                 item("resume-label") { SectionHeader("Pick up where you left off", resumeAll.size, limit = 3) { page = "resume" } }
                 items(resumeAll.take(3), key = { "r" + it.meta.id }) { v ->
-                    androidx.compose.foundation.layout.Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { ContinueRow(v, onMoreVideo, ::toggleDone) { onOpen(v.meta.id) } }
+                    androidx.compose.foundation.layout.Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { SwipeDone(v.done, { toggleDone(v.meta.id) }, pinned = v.pinned, onPin = { togglePin(v.meta.id) }) { ContinueRow(v, onMoreVideo, ::toggleDone) { onOpen(v.meta.id) } } }
                 }
             }
 
@@ -409,11 +411,7 @@ fun HomeScreen(
                 onMore = { id -> actionsInPlaylist = false; actionsFor = id },
                 onMarkPlayed = { ids ->
                     app.setDone(ids, true)
-                    scope.launch {
-                        snackbar.currentSnackbarData?.dismiss()
-                        val r = snackbar.showSnackbar(if (ids.size == 1) "Marked 1 as played" else "Marked ${ids.size} as played", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
-                        if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) app.setDone(ids, false)
-                    }
+                    scope.undoNotice(snackbar, if (ids.size == 1) "Marked 1 as played" else "Marked ${ids.size} as played") { app.setDone(ids, false) }
                 },
                 onSave = { ids -> app.offline.saveAll(ids, audioOnly = false) },
                 onCheck = { app.refreshFeeds(force = true) },
@@ -421,6 +419,7 @@ fun HomeScreen(
                 learn = learnNow,
                 folders = podcastFolders, folder = podFolder, onFolder = { podFolder = it },
                 onFolderHold = { podFolderFor = it }, onNewFolder = { podNewFolderIn = it }, onShowHold = { showFor = it },
+                onUnplay = ::toggleDone, onPin = ::togglePin,
             )
 
             if (showQueue) queueTab(
@@ -439,7 +438,7 @@ fun HomeScreen(
             val pinnedRow = pinned.filter { it.meta.id != resumeAll.firstOrNull()?.meta?.id }
             if (browsing && pinnedRow.isNotEmpty()) {
                 item("pinned-label") { SectionHeader("Pinned", pinned.size, limit = 3) { page = "pinned" } }
-                items(pinnedRow.take(3), key = { "pn" + it.meta.id }) { v -> VideoRow(v, onMoreVideo) { onOpen(v.meta.id) } }
+                items(pinnedRow.take(3), key = { "pn" + it.meta.id }) { v -> SwipeDone(v.done, { toggleDone(v.meta.id) }, pinned = v.pinned, onPin = { togglePin(v.meta.id) }) { VideoRow(v, onMoreVideo) { onOpen(v.meta.id) } } }
             }
             if (browsing && playlists.isNotEmpty()) {
                 item("pl-label") { SectionHeader("Playlists", playlists.size, limit = 3) { page = "playlists" } }
@@ -464,7 +463,7 @@ fun HomeScreen(
                 } else {
                     val list = (if (page == "pinned") pinned else resumeAll).filter { it.matchesQuery(query) }
                     if (list.isEmpty()) item("page-none") { Text("Nothing here matches.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    items(list, key = { "pg" + it.meta.id }) { v -> VideoRow(v, onMoreVideo) { onOpen(v.meta.id) } }
+                    items(list, key = { "pg" + it.meta.id }) { v -> SwipeDone(v.done, { toggleDone(v.meta.id) }, pinned = v.pinned, onPin = { togglePin(v.meta.id) }) { VideoRow(v, onMoreVideo) { onOpen(v.meta.id) } } }
                 }
             }
 
@@ -529,11 +528,7 @@ fun HomeScreen(
             CourseNotice.pending.collect { n ->
                 if (n == null) return@collect
                 CourseNotice.pending.value = null
-                scope.launch {
-                    snackbar.currentSnackbarData?.dismiss()
-                    val r = snackbar.showSnackbar(n.first, actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
-                    if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) n.second()
-                }
+                scope.undoNotice(snackbar, n.first, n.second)
             }
         }
         actionsFor?.let { id -> VideoActionsSheet(id, inPlaylist = actionsInPlaylist, pending = actionsMeta, onDismiss = { actionsFor = null }) }
@@ -541,16 +536,21 @@ fun HomeScreen(
         StatusBarScrim()
         // The mini player rests on the tab bar, like Apple Music: what plays, then where you can go.
         val tabbed = visibleTabs.size > 1
+        val still = reduceMotion()
         HomeDock(
             listen = remember { ReadAloud.get(ctx) },
             onSearch = { searchOpen = true },
             media = { NowPlayingBar(Modifier, onOpen) },
             tabs = if (tabbed) ({
-                BottomTabs(visibleTabs, tab.takeIf { it in visibleTabs } ?: visibleTabs.first(), queue.size) { id ->
-                    if (tab != id) tab = id
-                    else if (openPlaylist != null || page != null || courseUi.canGoBack) { openPlaylist = null; page = null; courseUi.folder = "" }
-                    else scope.launch { listState.animateScrollToItem(0) }
-                }
+                BottomTabs(
+                    visibleTabs, tab.takeIf { it in visibleTabs } ?: visibleTabs.first(), queue.size,
+                    onSelect = { id -> if (tab != id) tab = id },
+                    // A tap on the tab you are on: out of a playlist or a page first, then back to the top.
+                    onReselect = {
+                        if (openPlaylist != null || page != null || courseUi.canGoBack) { openPlaylist = null; page = null; courseUi.folder = "" }
+                        else scope.launch { listState.glideToTop(still) }
+                    },
+                )
             }) else null,
         )
         androidx.compose.material3.SnackbarHost(
@@ -644,13 +644,10 @@ private val Color_scrim = androidx.compose.ui.graphics.Color(0xB3000000)
 /** One lesson in a list: its picture, its title, and one quiet line with what matters about it. */
 @Composable
 private fun VideoRow(v: SavedVideo, onMore: (String) -> Unit, onClick: () -> Unit) {
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val source = remember { MutableInteractionSource() }
     Row(
         Modifier.fillMaxWidth()
-            .combinedClickable(source, androidx.compose.material3.ripple(), onLongClick = {
-                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onMore(v.meta.id)
-            }, onClick = onClick)
+            .combinedClickable(source, androidx.compose.material3.ripple(), onLongClick = { onMore(v.meta.id) }, onClick = onClick)
             .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -713,12 +710,9 @@ private fun PlaylistCard(p: Playlist, videos: List<SavedVideo>, onClick: () -> U
 /** One video as a card. Every sideways row uses it, so everything is one size. */
 @Composable
 private fun VideoCard(v: SavedVideo, onMore: (String) -> Unit, pinned: Boolean = false, showProgress: Boolean = false, onClick: () -> Unit) {
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val source = remember { MutableInteractionSource() }
     Column(
-        Modifier.width(168.dp).springPress(source).combinedClickable(source, null, onLongClick = {
-            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onMore(v.meta.id)
-        }, onClick = onClick),
+        Modifier.width(168.dp).springPress(source).combinedClickable(source, null, onLongClick = { onMore(v.meta.id) }, onClick = onClick),
     ) {
         Box {
             LessonArt(v.meta.id, Modifier.fillMaxWidth().aspectRatio(16 / 9f).clip(RoundedCornerShape(18.dp)))
@@ -746,13 +740,13 @@ private fun VideoCard(v: SavedVideo, onMore: (String) -> Unit, pinned: Boolean =
  * top of the page is left for the page's name.
  */
 @Composable
-private fun BottomTabs(ids: List<String>, selected: String, queueCount: Int, onSelect: (String) -> Unit) =
+private fun BottomTabs(ids: List<String>, selected: String, queueCount: Int, onSelect: (String) -> Unit, onReselect: (String) -> Unit) =
     FloatingTabs(
         ids.map { id ->
             val n = 0
             TabItem(id, HomeTabs.getValue(id), tabIcon(id), n.takeIf { it > 0 }?.toString())
         },
-        selected, onSelect,
+        selected, onSelect, onReselect = onReselect,
     )
 
 private fun tabIcon(id: String) = when (id) {
@@ -766,7 +760,6 @@ private fun tabIcon(id: String) = when (id) {
 /** A video you started: how far along it is, how much is left, and a button to call it finished. */
 @Composable
 private fun ContinueRow(v: SavedVideo, onMore: (String) -> Unit, onDone: (String) -> Unit, onClick: () -> Unit) {
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val source = remember { MutableInteractionSource() }
     val scheme = MaterialTheme.colorScheme
     val total = v.meta.durationSec.toDouble()
@@ -775,9 +768,7 @@ private fun ContinueRow(v: SavedVideo, onMore: (String) -> Unit, onDone: (String
     val minutes = kotlin.math.ceil((total - v.positionSec).coerceAtLeast(0.0) / 60).toInt()
     Row(
         Modifier.fillMaxWidth()
-            .combinedClickable(source, androidx.compose.material3.ripple(), onLongClick = {
-                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onMore(v.meta.id)
-            }, onClick = onClick)
+            .combinedClickable(source, androidx.compose.material3.ripple(), onLongClick = { onMore(v.meta.id) }, onClick = onClick)
             .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -801,34 +792,6 @@ private fun ContinueRow(v: SavedVideo, onMore: (String) -> Unit, onDone: (String
         // How far along, at a glance: a ring that fills. Hold the row to mark it done.
         ValueRing("", frac, Modifier.padding(end = 12.dp), size = 24.dp, label = "${(frac * 100).toInt()}% done")
     }
-}
-
-/** Swipe a row to the right to mark it done, or not done. The row comes back to its place. */
-@Composable
-private fun SwipeDone(done: Boolean, onToggle: () -> Unit, content: @Composable () -> Unit) {
-    val state = androidx.compose.material3.rememberSwipeToDismissBoxState()
-    val scope = rememberCoroutineScope()
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val scheme = MaterialTheme.colorScheme
-    androidx.compose.material3.SwipeToDismissBox(
-        state = state,
-        enableDismissFromEndToStart = false,
-        onDismiss = {
-            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-            onToggle()
-            scope.launch { state.snapTo(androidx.compose.material3.SwipeToDismissBoxValue.Settled) }
-        },
-        backgroundContent = {
-            Row(
-                Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(26.dp)).background(scheme.surfaceContainerHigh).padding(start = 24.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Rounded.Check, null, tint = scheme.primary)
-                Spacer(Modifier.width(10.dp))
-                Text(if (done) "Not done" else "Done", style = MaterialTheme.typography.labelLarge)
-            }
-        },
-    ) { Box(Modifier.background(MaterialTheme.colorScheme.background)) { content() } }
 }
 
 /** A section title with a See all button that opens that section on its own page. */

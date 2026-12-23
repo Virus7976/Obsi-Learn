@@ -94,7 +94,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -105,6 +104,16 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import app.obsi.core.ui.SwipeAction
+import app.obsi.core.ui.rememberSheetOrigin
+import app.obsi.core.ui.sheetOrigin
+import androidx.compose.material.icons.rounded.IosShare
+import app.obsi.core.ui.SwipeDone
+import app.obsi.core.ui.SwipeRow
+import app.obsi.core.ui.doubleTapTo
+import app.obsi.core.ui.glideToTop
+import app.obsi.core.ui.onHold
+import app.obsi.core.ui.reduceMotion
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -362,10 +371,9 @@ private fun NoCourses(onAdd: () -> Unit) {
 @Composable
 private fun CourseCard(app: ObsiLearnApp, c: Course, p: CourseProgress, onOpen: () -> Unit, onHold: () -> Unit, @Suppress("UNUSED_PARAMETER") onPlay: (String) -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Row(
         Modifier.fillMaxWidth()
-            .combinedClickable(onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onHold() }, onClick = onOpen)
+            .combinedClickable(onLongClick = onHold, onClick = onOpen)
             .padding(start = 20.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -439,15 +447,23 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
     val selecting = picked.isNotEmpty()
     val pickedSet = remember(picked) { picked.toHashSet() }
     val snackbar = remember { SnackbarHostState() }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val still = reduceMotion()
     // A small "Added to queue" or "Playing next" from a lesson's menu, with Undo.
     QueueAddedHost(app.queue, snackbar)
     fun say(t: String) = android.widget.Toast.makeText(ctx, t, android.widget.Toast.LENGTH_SHORT).show()
     fun notice(text: String, undo: (() -> Unit)?) {
-        scope.launch {
+        if (undo != null) scope.undoNotice(snackbar, text, undo)
+        else scope.launch {
             snackbar.currentSnackbarData?.dismiss()
-            val r = snackbar.showSnackbar(text, actionLabel = if (undo != null) "Undo" else null, duration = SnackbarDuration.Short)
-            if (r == SnackbarResult.ActionPerformed) undo?.invoke()
+            snackbar.showSnackbar(text, duration = SnackbarDuration.Short)
         }
+    }
+    /** Pins a lesson that is in the library to the top of Home, or unpins it, with Undo. */
+    fun togglePin(id: String) {
+        val was = app.library.get(id)?.pinned ?: return
+        app.library.edit(id) { it.copy(pinned = !was) }
+        scope.undoNotice(snackbar, if (was) "Unpinned" else "Pinned") { app.library.edit(id) { it.copy(pinned = was) } }
     }
     fun markDone(list: Collection<String>, done: Boolean) {
         val undo = app.setDoneWithUndo(list, done)
@@ -486,8 +502,13 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
         // While picking, the bar slides down over this row (see SelectBar below).
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
-            Text(course.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            // Double tap the course's name to go back to the top of a long course.
+            Text(
+                course.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).doubleTapTo("Scroll to top") { scope.launch { listState.glideToTop(still) } },
+            )
             if (course.lessons.size > 8) IconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) query = "" }) { Icon(Icons.Rounded.Search, "Find a lesson") }
+            val moreFrom = rememberSheetOrigin()
             Box {
                 // Work this menu started shows round its button: reading the source (no amount), reading the
                 // files, and the course's transcripts.
@@ -496,13 +517,15 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
                 StateRing(
                     visible = reading || jobs.isNotEmpty(), progress = if (jobs.isEmpty()) null else ringOf(jobs),
                 ) {
-                    IconButton(modifier = Modifier.semantics {
+                    IconButton(modifier = Modifier.sheetOrigin(moreFrom).semantics {
                             if (reading) stateDescription = "Reading the source"
                             else if (jobs.isNotEmpty()) stateDescription = "Working, ${(ringOf(jobs) * 100).toInt()}%"
                         }, onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
                 }
                 DrawerMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     MenuRow("Course options", Icons.Rounded.Tune) { menu = false; sheet = true }
+                    // Every lesson in one zip, the notes for Obsidian, the highlights as one document.
+                    MenuRow("Save and share…", Icons.Rounded.IosShare) { menu = false; LearnExport.course(course.id, moreFrom) }
                     MenuRow("Make all transcripts", Icons.Rounded.Subtitles) { menu = false; app.transcriber.start(ids) }
                     MenuRow("Make files searchable", Icons.Rounded.Search) { menu = false; app.indexFiles(course.id) { say(it) } }
                     MenuRow("Read the source again", Icons.Rounded.Refresh) { menu = false; app.rescan(course.sourceId) { say(it) } }
@@ -514,7 +537,7 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
             LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
             Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(focus)) { PillField(query, { query = it }, "Find a lesson") }
         }
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 32.dp)) {
+        LazyColumn(Modifier.weight(1f), state = listState, contentPadding = PaddingValues(bottom = 32.dp)) {
             if (q.isEmpty()) item("head") {
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -547,7 +570,11 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     p.next?.let { n ->
-                        FilledTonalButton(onClick = { nav.openVideo(n.id) }, modifier = Modifier.fillMaxWidth()) {
+                        // Hold it when you know this one already: it is marked done (with Undo) and the next takes its place.
+                        FilledTonalButton(
+                            onClick = { nav.openVideo(n.id) },
+                            modifier = Modifier.fillMaxWidth().onHold("Mark done and skip") { markDone(listOf(n.id), true) },
+                        ) {
                             Icon(Icons.Rounded.PlayArrow, null)
                             Spacer(Modifier.width(8.dp))
                             Text(
@@ -575,12 +602,33 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
             for ((m, lessons) in shown) {
                 val expanded = isOpen(m)
                 item("m-" + m.id) {
-                    ModuleHeader(app, m, byId, expanded, onDone = { list, done -> markDone(list, done) }, onToggle = {
-                        open = if (expanded) (open - m.id) + ("-" + m.id) else (open - ("-" + m.id)) + m.id
-                    })
+                    // Swipe a module right to mark all its lessons done, or not done. Its menu has the same.
+                    val mIds = m.lessons.map { it.id }
+                    val mDone = mIds.isNotEmpty() && mIds.all { byId[it]?.done == true }
+                    SwipeRow(
+                        start = if (mIds.isEmpty()) null else SwipeAction(
+                            if (mDone) "Mark module not done" else "Mark module done", Icons.Rounded.CheckCircle,
+                        ) { markDone(mIds, !mDone) },
+                        end = null,
+                        enabled = !selecting,
+                    ) {
+                        ModuleHeader(app, m, byId, expanded, onDone = { list, done -> markDone(list, done) }, onToggle = {
+                            open = if (expanded) (open - m.id) + ("-" + m.id) else (open - ("-" + m.id)) + m.id
+                        })
+                    }
                 }
                 if (expanded) {
                     items(lessons, key = { "l-" + it.id }) { l ->
+                        // Swipe a lesson: right for Done (or Not done), left for Pin (or Unpin) once it is in the
+                        // library. The tick and the hold menu do the same; Play next is in the hold menu.
+                        val lv = byId[l.id]
+                        SwipeDone(
+                            done = lv?.done == true,
+                            onToggle = { markDone(listOf(l.id), lv?.done != true) },
+                            pinned = lv?.pinned == true,
+                            onPin = if (lv == null) null else ({ togglePin(l.id) }),
+                            enabled = !selecting,
+                        ) {
                         LessonRow(
                             app, l, byId[l.id], saved[l.id], saving[l.id], writing[l.id], l.id in hasTranscript, rounds.times(l.id),
                             selecting = selecting, picked = l.id in pickedSet,
@@ -589,6 +637,7 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
                             onTick = { markDone(listOf(l.id), byId[l.id]?.done != true) },
                             onMore = { lessonSheet = l.id },
                         )
+                        }
                     }
                     val owner = m.lessons.firstOrNull()?.id ?: course.lessons.firstOrNull()?.id
                     if (q.isEmpty() && m.resources.isNotEmpty() && owner != null) item("r-" + m.id) { Files(app, owner, m.resources) }
@@ -637,6 +686,7 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
                         SelectAction(Icons.Rounded.VerticalAlignTop, "Select up to here") { picked = CourseLists.upTo(course.lessons, pickedSet).toList() },
                         SelectAction(Icons.Rounded.Subtitles, "Make transcripts") { app.transcriber.start(picked); picked = emptyList() },
                         if (picked.size == 1) SelectAction(Icons.Rounded.Sell, "Note, tags, queue") { lessonSheet = picked.first(); picked = emptyList() } else null,
+                        if (picked.size == 1) SelectAction(Icons.Rounded.IosShare, "Save and share") { LearnExport.lesson(picked.first()); picked = emptyList() } else null,
                     ),
                     selectAll = { picked = ids },
                     remove = if (inLib.isNotEmpty()) ({ removing = inLib.map { it.meta.id }; picked = emptyList() }) else null,
@@ -776,7 +826,6 @@ private fun LessonRow(
 ) {
     val scheme = MaterialTheme.colorScheme
     val ctx = LocalContext.current
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     var menu by remember { mutableStateOf(false) }
     val done = v?.done == true
     val pos = v?.positionSec ?: 0.0
@@ -784,7 +833,7 @@ private fun LessonRow(
     Row(
         Modifier.fillMaxWidth()
             .background(if (picked) scheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
-            .combinedClickable(onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onHold() }, onClick = onOpen)
+            .combinedClickable(onLongClick = onHold, onClick = onOpen)
             .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp).animateContentSize(),
         verticalAlignment = Alignment.CenterVertically,
     ) {

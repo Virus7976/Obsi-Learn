@@ -65,6 +65,7 @@ import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material3.Button
@@ -305,6 +306,9 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Vid
                     }
                     RowDivider()
                 }
+                // Its video or sound, captions, transcript, highlights and the .obsi file, a step inside this sheet.
+                ListRow(Icons.Rounded.IosShare, "Save and share…") { go("export") }
+                RowDivider()
                 ListRow(Icons.Rounded.MoreHoriz, "More") { go("more") }
             }
             if (inLib) GroupCard {
@@ -422,6 +426,7 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Vid
             app.playlists.addVideo(p.id, videoId)
             back()
         }
+        "export" -> LearnExport.LessonExportPanel(videoId, onBack = { back() })
         "remove" -> ConfirmStep("Remove this lesson?", "Its highlights and saved audio are removed from this phone. Your Obsidian note stays.", "Remove", "Keep", onBack = { back() }) { app.removeVideo(videoId); onDismiss() }
         else -> androidx.compose.runtime.LaunchedEffect(page) { step = null }
       } }
@@ -733,11 +738,8 @@ fun LazyListScope.queueTab(queue: List<String>, videos: List<SavedVideo>, nowId:
 @Composable
 fun QueueRow(v: SavedVideo, onClick: () -> Unit, onLongClick: (() -> Unit)? = null, trailing: @Composable () -> Unit = {}) {
     val app = LocalApp.current
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Row(
-        Modifier.fillMaxWidth().combinedClickable(onLongClick = onLongClick?.let { go ->
-            { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); go() }
-        }, onClick = onClick).padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        Modifier.fillMaxWidth().combinedClickable(onLongClick = onLongClick, onClick = onClick).padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AsyncImage(

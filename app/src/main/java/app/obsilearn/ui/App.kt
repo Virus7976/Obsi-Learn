@@ -258,6 +258,8 @@ fun AppRoot(app: ObsiLearnApp, incomingLink: String?, onLinkConsumed: () -> Unit
             // Self-healing: when a new release is found (for example a playback fix), say so right away.
             // One launch sheet at a time: it waits until what's new and the crash report are closed.
             UpdateReadySheet()
+            // Save and share: the sheet a lesson's or a course's ⋮ menu opens, over any screen.
+            LearnExport.Host()
 
             Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 AnimatedContent(

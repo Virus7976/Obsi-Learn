@@ -1,5 +1,8 @@
 package app.obsilearn.ui
 
+import app.obsi.core.ui.rememberSheetOrigin
+import app.obsi.core.ui.sheetOrigin
+import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -30,6 +33,8 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.Search
@@ -162,7 +167,14 @@ fun LazyListScope.podcastsTab(
     onNewFolder: (String) -> Unit = {},
     /** Hold a show: rename, move to a folder, offline, make private. */
     onShowHold: (String) -> Unit = {},
+    /** A played episode swiped back to not played. */
+    onUnplay: (String) -> Unit = {},
+    /** An episode in the library swiped left: pin it to the top of Home, or unpin it. */
+    onPin: ((String) -> Unit)? = null,
 ) {
+    // Swipe an episode right for Played (or Not played), left for Pin (or Unpin) once it is in the library.
+    // The hold sheet has both too, and Play next.
+    val played: (Lesson) -> Unit = { e -> if (byId[e.id]?.done == true) onUnplay(e.id) else onMarkPlayed(listOf(e.id)) }
     if (shows.isEmpty() && folders?.paths.isNullOrEmpty()) {
         item("pod-empty") {
             app.obsi.core.ui.EmptyState(
@@ -192,7 +204,7 @@ fun LazyListScope.podcastsTab(
         if (list.isEmpty()) item("pe-none") {
             Text("Every episode is played.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        items(list, key = { "pe" + it.id }) { e -> EpisodeRow(e, show, byId[e.id], showName = false, onMore = { onMore(e.id) }) { onPlay(e.id) } }
+        items(list, key = { "pe" + it.id }) { e -> EpisodeRow(e, show, byId[e.id], showName = false, onMore = { onMore(e.id) }, onPlayed = { played(e) }, onPin = pinFor(e.id, byId, onPin)) { onPlay(e.id) } }
         return
     }
 
@@ -205,7 +217,7 @@ fun LazyListScope.podcastsTab(
         item("pod-new-head") {
             GroupLabel("New episodes", Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
         }
-        items(latest, key = { "pn" + it.second.id }) { (s, e) -> EpisodeRow(e, s, byId[e.id], showName = true, onMore = { onMore(e.id) }) { onPlay(e.id) } }
+        items(latest, key = { "pn" + it.second.id }) { (s, e) -> EpisodeRow(e, s, byId[e.id], showName = true, onMore = { onMore(e.id) }, onPlayed = { played(e) }, onPin = pinFor(e.id, byId, onPin)) { onPlay(e.id) } }
     }
     if (here.isNotEmpty() && folders != null) item("pod-folder-head") {
         FolderHeader(
@@ -236,12 +248,11 @@ fun LazyListScope.podcastsTab(
     }
     items(inHere, key = { "ps" + it.course.id }) { s ->
         val new = s.episodes.count { isNew(it, s, byId) }
-        val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
         Row(
             Modifier.fillMaxWidth()
                 .combinedClickable(
                     onClick = { onOpenShow(s.course.id) },
-                    onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onShowHold(s.course.id) },
+                    onLongClick = { onShowHold(s.course.id) },
                 )
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -281,7 +292,8 @@ private fun ShowHeader(
             BackRow(show.course.title, onBack, if (checking) "Looking for new episodes…" else "${show.episodes.size} episodes")
         }
         Box(Modifier.padding(end = 8.dp)) {
-            IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
+            val moreFrom = rememberSheetOrigin()
+            IconButton(onClick = { menu = true }, modifier = Modifier.sheetOrigin(moreFrom)) { Icon(Icons.Rounded.MoreVert, "More") }
             app.obsi.core.ui.DrawerMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 val app = LocalApp.current
                 val l by app.learn.state.collectAsState()
@@ -291,6 +303,8 @@ private fun ShowHeader(
                 if (unplayed.isNotEmpty()) Item("Mark all played", Icons.Rounded.DoneAll) { menu = false; onMarkPlayed(unplayed) }
                 if (unplayed.isNotEmpty()) Item("Save unplayed for offline", Icons.Rounded.Download) { menu = false; onSave(unplayed) }
                 Item("Look for new episodes", Icons.Rounded.Refresh) { menu = false; onCheck() }
+                // Every episode in one zip, the notes for Obsidian, the highlights as one document.
+                Item("Save and share…", Icons.Rounded.IosShare) { menu = false; LearnExport.course(sid, moreFrom) }
                 Item("Unfollow", Icons.Rounded.DeleteOutline) { menu = false; asking = true }
             }
         }
@@ -310,11 +324,21 @@ private fun Item(text: String, icon: androidx.compose.ui.graphics.vector.ImageVe
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun EpisodeRow(e: Lesson, show: Show, v: SavedVideo?, showName: Boolean, onMore: () -> Unit = {}, onClick: () -> Unit) {
+private fun EpisodeRow(
+    e: Lesson, show: Show, v: SavedVideo?, showName: Boolean, onMore: () -> Unit = {},
+    onPlayed: (() -> Unit)? = null, onPin: (() -> Unit)? = null, onClick: () -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
     val done = v?.done == true
     val total = (e.duration.takeIf { it > 0 } ?: v?.meta?.durationSec ?: 0).toDouble()
     val at = v?.positionSec ?: 0.0
+    app.obsi.core.ui.SwipeRow(
+        start = onPlayed?.let { go -> app.obsi.core.ui.SwipeAction(if (done) "Not played" else "Played", Icons.Rounded.CheckCircle, go) },
+        end = onPin?.let { go ->
+            val pinned = v?.pinned == true
+            app.obsi.core.ui.SwipeAction(if (pinned) "Unpin" else "Pin", if (pinned) Icons.Outlined.PushPin else Icons.Rounded.PushPin, go)
+        },
+    ) {
     Row(
         Modifier.fillMaxWidth().combinedClickable(onLongClick = onMore, onClick = onClick).padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.Top,
@@ -354,7 +378,12 @@ private fun EpisodeRow(e: Lesson, show: Show, v: SavedVideo?, showName: Boolean,
             )
         }
     }
+    }
 }
+
+/** The left swipe of an episode: Pin, only for one that is in the library (it has a place to keep the pin). */
+private fun pinFor(id: String, byId: Map<String, SavedVideo>, onPin: ((String) -> Unit)?): (() -> Unit)? =
+    if (onPin == null || byId[id] == null) null else ({ onPin(id) })
 
 private fun day(ms: Long): String {
     val d = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDate()

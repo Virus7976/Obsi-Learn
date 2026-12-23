@@ -71,6 +71,7 @@ import app.obsi.core.R as CoreR
 import app.obsi.core.data.ArticleDoc
 import app.obsi.core.data.Highlights
 import app.obsi.core.ui.customTypeface
+import app.obsi.core.ui.undoNotice
 import app.obsilearn.data.DocText
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.widthIn
@@ -518,10 +519,7 @@ fun FileHighlightBar(itemId: String, editingId: String?, onClose: () -> Unit, sn
                 onDelete = {
                     onClose()
                     app.library.edit(itemId) { v -> v.copy(highlights = v.highlights.filterNot { it.id == h.id }) }
-                    scope.launch {
-                        val r = snackbar.showSnackbar("Highlight deleted", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
-                        if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) app.library.edit(itemId) { v -> v.copy(highlights = v.highlights + h) }
-                    }
+                    scope.undoNotice(snackbar, "Highlight deleted") { app.library.edit(itemId) { v -> v.copy(highlights = v.highlights + h) } }
                 },
                 onPlay = null,
                 onClose = onClose,

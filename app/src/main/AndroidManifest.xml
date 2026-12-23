@@ -77,6 +77,22 @@
                 <data android:mimeType="application/pdf" />
                 <data android:mimeType="application/epub+zip" />
             </intent-filter>
+            <!-- A .obsi file (a lesson with its place and highlights, from Save and share) opens that lesson.
+                 The type, and the name for file apps that send it as any file. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:mimeType="application/vnd.obsi+zip" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" android:host="*" android:mimeType="application/octet-stream" android:pathPattern=".*\\.obsi" />
+                <data android:scheme="file" android:host="*" android:pathPattern=".*\\.obsi" />
+            </intent-filter>
             <!-- Several video or audio files shared at once become one course, in the order of their names. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND_MULTIPLE" />

@@ -1,6 +1,9 @@
 package app.obsilearn.ui
 
 import app.obsi.core.ui.ContextMenuItem
+import app.obsi.core.ui.rememberSheetOrigin
+import app.obsi.core.ui.sheetOrigin
+import androidx.compose.material.icons.rounded.IosShare
 import app.obsi.core.ui.ColourGuideMenuItem
 import app.obsi.core.ui.contextRow
 import app.obsi.core.ai.HighlightContext
@@ -216,6 +219,14 @@ internal fun ColumnScope.LessonMenuItems(
             text = { Text("Tags, queue and note") },
             leadingIcon = { Icon(Icons.Rounded.Sell, null) },
             onClick = { close(); onActions() },
+        )
+        // The video or sound, captions, transcript, highlights and the .obsi file. The sheet grows from this row.
+        val exportFrom = rememberSheetOrigin()
+        MenuItem(
+            text = { Text("Save and share…") },
+            leadingIcon = { Icon(Icons.Rounded.IosShare, null) },
+            onClick = { close(); LearnExport.lesson(videoId, exportFrom) },
+            modifier = Modifier.sheetOrigin(exportFrom),
         )
         MenuItem(
             text = { Text("About this lesson") },

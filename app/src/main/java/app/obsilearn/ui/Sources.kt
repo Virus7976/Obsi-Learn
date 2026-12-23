@@ -448,7 +448,6 @@ fun SourcesScreen(onBack: () -> Unit) {
     val scanning by app.courses.scanning.collectAsState()
     val errors by app.courses.errors.collectAsState()
     val found by app.courses.found.collectAsState()
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Source?>(null) }
     var removing by remember { mutableStateOf<Source?>(null) }
@@ -490,7 +489,7 @@ fun SourcesScreen(onBack: () -> Unit) {
                         Box(
                             Modifier.fillMaxWidth().combinedClickable(
                                 onClick = { if (laidOut) SetupNav.open(s.id) else editing = s },
-                                onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); menu = true },
+                                onLongClick = { menu = true },
                             ),
                         ) {
                             ListRow(

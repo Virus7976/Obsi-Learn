@@ -1,5 +1,6 @@
 package app.obsilearn
 
+import app.obsi.core.export.ObsiFile
 import app.obsi.core.ui.AppLockGate
 import app.obsi.core.widget.WidgetActions
 
@@ -31,8 +32,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val app = application as ObsiLearnApp
         app.player.connectService(this)
+        // A .obsi file (a lesson with its highlights, from Save and share) opens that lesson; it is not a link.
+        val obsiFile = savedInstanceState == null && ObsiFile.open(this, intent)
         // A restart (like a turn of the phone) must not send the same link again.
-        if (savedInstanceState == null) incoming = linkFrom(intent)
+        if (savedInstanceState == null && !obsiFile) incoming = linkFrom(intent)
         // Opened only to pass a link on: step out of the way.
         if (routedAway) { finish(); return }
         openFrom(intent)
@@ -93,6 +96,7 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra(ReviewReminder.EXTRA_REVIEW, false)) (application as ObsiLearnApp).openReview.value = true
         if (intent.getBooleanExtra(EXTRA_NOW_PLAYING, false)) (application as ObsiLearnApp).openNowPlaying.value = true
         intent.getStringExtra(SaveAsk.EXTRA_SAVE)?.let { (application as ObsiLearnApp).askSave.value = it }
+        if (ObsiFile.open(this, intent)) return
         linkFrom(intent)?.let { incoming = it }
         openFrom(intent)
         WidgetActions.take(intent)

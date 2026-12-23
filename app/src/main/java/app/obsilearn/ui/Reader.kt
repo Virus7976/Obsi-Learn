@@ -162,9 +162,14 @@ import app.obsilearn.data.SavedVideo
 import app.obsi.core.data.TranscriptDoc
 import app.obsi.core.obsidian.Template
 import app.obsi.core.player.PlayerHost
+import app.obsi.core.player.PlayerRules
 import app.obsi.core.player.PlayerState
 import app.obsi.core.player.PlaybackSheet
 import app.obsi.core.player.ReaderHeader
+import app.obsi.core.player.ReaderStage
+import app.obsi.core.player.StageTheme
+import app.obsi.core.player.rememberStageScheme
+import app.obsi.core.player.rememberVideoStage
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Speed
@@ -246,25 +251,22 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     val foldAfter = with(LocalDensity.current) { 48.dp.roundToPx() }
     // Full screen reading: no top row, player, bottom bar, status bar or navigation bar.
     var immersive by remember { mutableStateOf(false) }
-    // Full screen watching: the phone turns sideways and the picture takes everything.
-    var watchFull by remember(videoId) { mutableStateOf(false) }
+    // Full screen watching (core ReaderStage): upright the transcript stays under the video, sideways the picture
+    // fills the screen and the transcript is a side panel. It follows the phone's Auto-rotate.
+    val stage = rememberVideoStage(videoId)
     // The app is a small window: only the picture shows.
     val inPip by Pip.on.collectAsState()
     DisposableEffect(Unit) { Pip.lessonShowing = true; onDispose { Pip.lessonShowing = false } }
     androidx.activity.compose.BackHandler(enabled = immersive) { immersive = false }
-    androidx.activity.compose.BackHandler(enabled = watchFull) { watchFull = false }
+    androidx.activity.compose.BackHandler(enabled = stage.full) { stage.back() }
     val activity = remember(ctx) {
         var c: android.content.Context = ctx
         while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
         c as? android.app.Activity
     }
-    DisposableEffect(watchFull) {
-        if (watchFull) activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        onDispose { activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
-    }
-    val barsOff = immersive || watchFull || inPip
+    val barsOff = immersive || stage.full || inPip
     // The picture takes the whole screen: full screen watching, or the small window.
-    val pictureOnly = watchFull || inPip
+    val pictureOnly = stage.pictureOnly || inPip
     androidx.compose.runtime.DisposableEffect(barsOff) {
         val window = activity?.window
         val controller = window?.let { androidx.core.view.WindowInsetsControllerCompat(it, it.decorView) }
@@ -356,7 +358,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
         derivedStateOf { video.chapters.indexOfLast { it.start <= ps.value.positionSec + 0.5 } }
     }
 
-    val scheme = MaterialTheme.colorScheme
+    val scheme = rememberStageScheme(stage)
     val density = LocalDensity.current
     val darkText = scheme.onSurface.toArgb()
     val readerTypeface = remember(settings.readerFont, settings.customFontPath) {
@@ -385,7 +387,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
         if (playerError != null) {
             app.updates.checkSoon()
             // In full screen there is no room for what went wrong, so the screen comes back to say it.
-            watchFull = false
+            if (stage.full) stage.leave()
         }
     }
     // "Show the video" is a setting. Otherwise the reader is listen-only and has no picture.
@@ -473,7 +475,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     }
 
     val pictureOn by remember { derivedStateOf { ps.value.videoOn } }
-    LaunchedEffect(pictureOn) { if (!pictureOn) watchFull = false }
+    LaunchedEffect(pictureOn) { if (!pictureOn && stage.full) stage.leave() }
 
     // The lessons before and after this one in its course, for Previous and Next in the menu.
     val nav = LocalNav.current
@@ -501,9 +503,9 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     }
 
     // In full screen, the line being said shows over the picture. Laid out off the main thread, only when needed.
-    val captionLines by produceState<List<Line>>(emptyList(), transcript, watchFull) {
+    val captionLines by produceState<List<Line>>(emptyList(), transcript, stage.full) {
         val t = transcript
-        value = if (watchFull && t != null) withContext(Dispatchers.Default) { Transcripts.toLines(t.cues, 0, emptyList()) } else emptyList()
+        value = if (stage.full && t != null) withContext(Dispatchers.Default) { Transcripts.toLines(t.cues, 0, emptyList()) } else emptyList()
     }
     val captionNow: (() -> String?)? = remember(captionLines) {
         if (captionLines.isEmpty()) null else ({ LessonSteps.captionAt(captionLines, ps.value.positionSec) })
@@ -533,20 +535,22 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
         else -> null
     }
 
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            Spacer(Modifier.height(if (immersive) 28.dp else if (pictureOnly) 0.dp else WindowInsets.statusBars.asPaddingValues().calculateTopPadding()))
+    // The pills bar: in the reader, and under the transcript in upright full screen.
+    val barShown = !headerHidden && !immersive && !inPip && editingId == null && (!stage.full || stage.textBelow)
+    StageTheme(stage) { Box(Modifier.fillMaxSize()) {
+        ReaderStage(stage, app.player, Modifier.fillMaxSize(), pictureOnly = inPip, turnToFull = !immersive, top = {
+            Spacer(Modifier.height(if (immersive) 28.dp else if (stage.full || inPip) 0.dp else WindowInsets.statusBars.asPaddingValues().calculateTopPadding()))
             val noPicture by remember { derivedStateOf { ps.value.noPicture } }
             LaunchedEffect(noPicture) { if (noPicture) snackbar.showSnackbar("This lesson has sound only.") }
             val courseName = remember(videoId) { app.courses.find(videoId)?.first?.title.orEmpty() }
             if (!immersive) ReaderHeader(
                 title = video.meta.title, author = video.meta.author, thumb = video.meta.thumb, ps = ps, host = app.player,
-                collapsed = collapsed, onExpand = { collapsed = false }, onBack = { if (watchFull) watchFull = false else onBack() },
+                collapsed = collapsed, onExpand = { collapsed = false }, onBack = { if (stage.full) stage.back() else onBack() },
                 searching = searching, onFind = { searching = !searching },
                 pinned = pinned, onPin = { pinned = !pinned; if (pinned) collapsed = false },
                 chapters = video.chapters,
                 onJump = { noteJump(it); app.player.seekTo(it) },
-                full = pictureOnly, onFull = { collapsed = false; editingId = null; searching = false; watchFull = !watchFull },
+                full = stage.full || inPip, onFull = { collapsed = false; stage.toggle() }, stage = stage,
                 menuOpen = menu, onMenu = { menu = it },
                 caption = captionNow,
                 bare = inPip,
@@ -565,7 +569,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                 val quick = listOfNotNull(
                     QuickAction("find", "Find", Icons.Rounded.Search, on = searching) { menu = false; searching = true },
                     QuickAction("follow", "Follow", Icons.Rounded.MyLocation, on = settings.autoScroll) { app.settings.update { it.copy(autoScroll = !it.autoScroll) } },
-                    QuickAction("text", "Text only", Icons.Rounded.Fullscreen) { menu = false; immersive = true },
+                    QuickAction("text", "Text only", Icons.Rounded.Fullscreen) { menu = false; if (stage.full) stage.leave(); immersive = true },
                     QuickAction(
                         "listen", if (watching) "Listen" else "Video", if (watching) Icons.Rounded.Headphones else Icons.Rounded.Videocam,
                         enabled = watching || !ps.value.noPicture,
@@ -596,6 +600,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                 )
             }
 
+        }, body = {
             if (searching && !immersive) {
                 FindBar(
                     query = query,
@@ -612,7 +617,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
             }
 
             // The lesson's page and files, in sight under the video, not only in the menu.
-            if (!immersive && !collapsed) {
+            if (!immersive && !collapsed && !stage.full) {
                 val lessonHere = remember(videoId) { app.courses.find(videoId)?.third }
                 LessonFilesRow(videoId, lessonHere, Modifier.padding(vertical = 6.dp))
             }
@@ -694,10 +699,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     SongNotes(
                         video, failure, now = { ps.value.positionSec }, onSeek = { seek(it) }, onRetry = { retry++ },
                         onDeleted = { h ->
-                            scope.launch {
-                                val r = snackbar.showSnackbar("Note deleted", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
-                                if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) app.library.edit(videoId) { v -> v.copy(highlights = v.highlights + h) }
-                            }
+                            scope.undoNotice(snackbar, "Note deleted") { app.library.edit(videoId) { v -> v.copy(highlights = v.highlights + h) } }
                         },
                     )
                 } else {
@@ -755,10 +757,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                         onDelete = {
                             editingId = null
                             app.library.edit(videoId) { v -> v.copy(highlights = v.highlights.filterNot { it.id == h.id }) }
-                            scope.launch {
-                                val r = snackbar.showSnackbar("Highlight deleted", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
-                                if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) app.library.edit(videoId) { v -> v.copy(highlights = v.highlights + h) }
-                            }
+                            scope.undoNotice(snackbar, "Highlight deleted") { app.library.edit(videoId) { v -> v.copy(highlights = v.highlights + h) } }
                         },
                         onPlay = { seek(h.startSec) },
                         onClose = { editingId = null },
@@ -767,12 +766,12 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     )
                 }
             }
-        }
+        })
 
         // Bottom bar: only what you need while reading. It slides away when you scroll down
         // and comes back when you scroll up. The chapter you are in is its middle button.
         AnimatedVisibility(
-            visible = !headerHidden && !barsOff && editingId == null,
+            visible = barShown,
             modifier = Modifier.align(Alignment.BottomCenter),
             enter = androidx.compose.animation.slideInVertically(spring(1f, 500f)) { it },
             exit = androidx.compose.animation.slideOutVertically(spring(1f, 500f)) { it },
@@ -782,7 +781,8 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     Modifier.navigationBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(onClick = { showHighlights = true }) {
+                    // Hold Highlights to mark the moment being said, without opening the menu.
+                    TextButton(onClick = { showHighlights = true }, modifier = Modifier.onHold("Mark this moment") { markNow() }) {
                         Icon(Icons.Rounded.BorderColor, "Highlights", Modifier.size(20.dp), tint = scheme.tertiary)
                         if (video.highlights.isNotEmpty()) {
                             Spacer(Modifier.width(6.dp))
@@ -790,7 +790,17 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                         }
                     }
                     val chapter = video.chapters.getOrNull(activeChapter)
-                    if (video.chapters.isNotEmpty()) TextButton(onClick = { showChapters = true }, modifier = Modifier.weight(1f)) {
+                    // Swipe the chapter sideways to step: left for the next chapter, right for this one's start or the one before.
+                    fun stepChapter(dir: Int) {
+                        val to = PlayerRules.chapterStep(ps.value.positionSec, video.chapters.map { it.start }, dir) ?: return
+                        seek(to)
+                        doc?.let { d -> d.wordAtTime(to).takeIf { it >= 0 }?.let { tview?.scrollToWord(it) } }
+                    }
+                    val chapterSteps = Modifier.swipeStep(
+                        back = StepAction("Previous chapter") { stepChapter(-1) }.takeIf { activeChapter >= 0 },
+                        next = StepAction("Next chapter") { stepChapter(1) }.takeIf { activeChapter < video.chapters.size - 1 },
+                    )
+                    if (video.chapters.isNotEmpty()) TextButton(onClick = { showChapters = true }, modifier = Modifier.weight(1f).then(chapterSteps)) {
                         Icon(Icons.Rounded.FormatListBulleted, "Chapters", Modifier.size(20.dp), tint = scheme.onSurfaceVariant)
                         Spacer(Modifier.width(8.dp))
                         Text(
@@ -804,11 +814,13 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     val unsaved = video.highlights.count { it.createdAt > video.clippedAt }
                     val label = when { !clipped -> "Clip"; unsaved > 0 -> "Clip $unsaved new"; else -> "Clipped" }
                     val icon = if (clipped && unsaved == 0) Icons.Rounded.Check else Icons.Rounded.Upload
-                    if (unsaved > 0) Button(onClick = { showSave = true }, shapes = ButtonDefaults.shapes()) {
+                    // Once it is in Obsidian, hold the button to open its note there.
+                    val openNote = Modifier.onHold("Open note in Obsidian", enabled = clipped) { openVideoNote(ctx, app, video) }
+                    if (unsaved > 0) Button(onClick = { showSave = true }, modifier = openNote, shapes = ButtonDefaults.shapes()) {
                         Icon(icon, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(label, maxLines = 1)
-                    } else FilledTonalButton(onClick = { showSave = true }, shapes = ButtonDefaults.shapes()) {
+                    } else FilledTonalButton(onClick = { showSave = true }, modifier = openNote, shapes = ButtonDefaults.shapes()) {
                         Icon(icon, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(label, maxLines = 1)
@@ -837,7 +849,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
             snackbar,
             Modifier.align(Alignment.BottomCenter).padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 72.dp),
         ) { ObsiSnackbar(it) }
-    }
+    } }
 
     // A highlight picked in search: show the place it came from.
     val pending by app.pendingSeek.collectAsState()
@@ -1012,10 +1024,7 @@ internal fun HighlightsSheet(video: SavedVideo, onDismiss: () -> Unit, onJump: (
                                 ColorDots(h.color) { i -> change(h) { it.copy(color = i) } }
                                 IconButton(onClick = {
                                     app.library.edit(video.meta.id) { v -> v.copy(highlights = v.highlights.filterNot { it.id == h.id }) }
-                                    scope.launch {
-                                        val r = snackbar.showSnackbar("Highlight deleted", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
-                                        if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) app.library.edit(video.meta.id) { v -> v.copy(highlights = v.highlights + h) }
-                                    }
+                                    scope.undoNotice(snackbar, "Highlight deleted") { app.library.edit(video.meta.id) { v -> v.copy(highlights = v.highlights + h) } }
                                 }) { Icon(Icons.Rounded.Close, "Remove highlight") }
                             }
                             if (h.text.isNotBlank()) Text(h.text, style = MaterialTheme.typography.bodyMedium)
