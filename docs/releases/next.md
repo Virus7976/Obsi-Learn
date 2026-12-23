@@ -1,0 +1,1 @@
+- Each highlight's context has 3 to 5 bullet points under it. How these fit together has bullet points too.
