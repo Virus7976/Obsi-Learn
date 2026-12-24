@@ -249,6 +249,9 @@ fun VideoActionsSheet(
                 Column(Modifier.weight(1f).padding(start = 14.dp)) {
                     Text(v.meta.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(v.meta.author, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // What the row leaves out to stay short, as in ObsiRead: how often it was watched (read, for a file), and whether it went to the vault.
+                    val also = RowLines.join(RowLines.times(if (v.meta.isFile) "Read" else "Watched", v.reads), "Clipped".takeIf { v.clippedAt > 0 })
+                    if (also.isNotEmpty()) Text(also, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
 
@@ -291,9 +294,10 @@ fun VideoActionsSheet(
             GroupCard {
                 if (inLib) {
                     val inLists = playlists.filter { videoId in it.videoIds }
+                    // Where it is goes under the name, whole, as Move to a folder does in ObsiRead.
                     ListRow(
                         "Add to a playlist", icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                        value = when (inLists.size) { 0 -> null; 1 -> inLists.first().title.take(18); else -> "${inLists.size}" },
+                        subtitle = RowLines.filedIn(inLists.map { it.title }, "playlists", "Not in a playlist"),
                         onClick = { go("pick") },
                     )
                 } else ListRow(Icons.Rounded.Add, "Add to library") { scope.launch { app.addToLibrary(videoId) } }
@@ -490,7 +494,8 @@ fun VideoHoldMenu(
     val videos by app.library.videos.collectAsState()
     val playlists by app.playlists.all.collectAsState()
     val v = videos.firstOrNull { it.meta.id == videoId } ?: return
-    val lastId = remember(expanded, playlists) { Usual.guess(ctx, Usual.LIST, playlists.map { it.id }) }
+    // Folders are not lists you add to: with one folder and no playlist, the only choice would be the folder.
+    val lastId = remember(expanded, playlists) { Usual.guess(ctx, Usual.LIST, playlists.filter { !it.folder }.map { it.id }) }
     val last = playlists.firstOrNull { it.id == lastId }?.takeIf { videoId !in it.videoIds }
     val analyze = rememberAnalyzeState("learn:$videoId", v.meta.title.ifBlank { "Lesson" })
     // A file or a reading lesson is read, not played.
@@ -816,7 +821,9 @@ fun LazyListScope.queueTab(
         item("q-now") { GroupLabel("Playing now", Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp)) }
         item("q-now-row") { QueueRow(now, onClick = { onOpenVideo(now.meta.id) }, onLongClick = { onMore(now.meta.id) }) }
     }
-    item("q-label") {
+    val rows = queue.mapNotNull { id -> videos.firstOrNull { it.meta.id == id } }
+    // An empty queue is only its empty state, as in ObsiRead: an "Up next" label over nothing says nothing.
+    if (rows.isNotEmpty() || now != null) item("q-label") {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             // How many, and how long they play together (files have no time).
             val waiting = queue.mapNotNull { id -> videos.firstOrNull { it.meta.id == id } }
@@ -825,7 +832,6 @@ fun LazyListScope.queueTab(
             if (queue.isNotEmpty()) RowAction("Clear", onClear, Modifier.padding(end = 12.dp))
         }
     }
-    val rows = queue.mapNotNull { id -> videos.firstOrNull { it.meta.id == id } }
     if (rows.isEmpty()) {
         item("q-empty") {
             EmptyState(androidx.compose.material.icons.Icons.Rounded.QueueMusic, "Nothing is waiting", "Hold a lesson, then tap Play next. When a lesson ends, the next one starts.")

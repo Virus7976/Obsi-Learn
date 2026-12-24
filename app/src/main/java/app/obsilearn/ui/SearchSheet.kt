@@ -235,7 +235,7 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit, 
         Column(Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
             // The same round box as the other Obsi apps, so filters colour in it the same way.
             SearchField(
-                query, { query = it; filter = null }, "Search courses, lessons, highlights, notes and files", Modifier.focusRequester(focus),
+                query, { query = it; filter = null }, "Search lessons, highlights, notes", Modifier.focusRequester(focus),
                 filterKeys = LibrarySearch.KEYS,
                 onGo = { shown.firstOrNull()?.let { open(it) } },
             )

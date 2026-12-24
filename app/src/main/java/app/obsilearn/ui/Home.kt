@@ -821,15 +821,17 @@ private fun ContinueRow(v: SavedVideo, onMore: (String) -> Unit, onDone: (String
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Text(v.meta.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             Text(
-                listOf(
+                // The same line as every other row: how far and what is left ("71% · 5 min left", "2 h 13 min left"),
+                // highlights, then who made it.
+                RowLines.join(
                     when {
-                        v.meta.isFile -> if (v.meta.words > 0) "Reading · ${(v.positionSec * 100 / v.meta.words).toInt().coerceIn(0, 100)}% in" else "Reading"
+                        v.meta.isFile -> RowLines.reading(v.positionSec, v.meta.words)
                         total <= 0 -> "Stopped at " + Transcripts.formatTime(v.positionSec)
-                        minutes <= 1 -> "1 min left"
-                        else -> "$minutes min left"
+                        else -> RowLines.left(v.positionSec, total) ?: "${minutes.coerceAtLeast(1)} min left"
                     },
+                    RowLines.highlights(v.highlights.size),
                     v.meta.author,
-                ).filter { it.isNotBlank() }.joinToString(" · "),
+                ),
                 Modifier.padding(top = 2.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
             )
