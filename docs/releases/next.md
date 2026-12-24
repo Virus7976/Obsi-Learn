@@ -1,0 +1,5 @@
+- The analysis review starts with What to save: the analysis note, a note for each person, place and idea, and Add to ObsiRead Books, each a switch.
+- By default an analysis makes one note. A note for each person, place and idea is off until you turn it on; tap that row to pick which.
+- Add to ObsiRead Books can be picked before you save, and saving only the book works too. Your choices are kept for next time.
+- Deep analysis writes like a book: each point is the information itself, never "Gary says" or "he predicts".
+- A title typed with two apostrophes (You''ll) gets one in the analysis name.
