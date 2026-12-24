@@ -932,7 +932,7 @@ private fun LessonRow(
     Row(
         Modifier.fillMaxWidth()
             .background(if (picked) scheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
-            .combinedClickable(onLongClick = onHold, onClick = onOpen)
+            .combinedClickable(onLongClickLabel = if (selecting) "Pick" else "Actions", onLongClick = onHold, onClick = onOpen)
             .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp).animateContentSize(),
         verticalAlignment = Alignment.CenterVertically,
     ) {

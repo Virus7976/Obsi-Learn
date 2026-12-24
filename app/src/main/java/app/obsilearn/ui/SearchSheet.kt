@@ -390,7 +390,7 @@ private fun EmptyState(
 private fun HitRow(h: Hit, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().combinedClickable(onLongClick = onLongClick, onClick = onClick).padding(horizontal = 20.dp, vertical = 9.dp),
+        Modifier.fillMaxWidth().combinedClickable(onLongClickLabel = if (onLongClick != null) "Actions" else null, onLongClick = onLongClick, onClick = onClick).padding(horizontal = 20.dp, vertical = 9.dp),
         verticalAlignment = Alignment.Top,
     ) {
         when (h.kind) {
