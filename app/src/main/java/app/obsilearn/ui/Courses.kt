@@ -71,6 +71,8 @@ import app.obsi.core.ui.SelectBar
 import app.obsi.core.ui.undoNotice
 import app.obsi.core.data.WATCH_LATER
 import app.obsi.core.data.Usual
+import app.obsi.core.data.ListFinish
+import app.obsi.core.ui.FinishRow
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import app.obsi.core.ui.QueueAddedHost
 import app.obsi.core.ui.FolderOptionsSheet
@@ -615,6 +617,14 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
             LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
             Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(focus)) { PillField(query, { query = it }, "Find a lesson") }
         }
+        // Every lesson done: one row at the foot offers the next course with lessons left, or to hide this one.
+        val marksNow by PrivateMarks.inLists.collectAsState()
+        val nextPool = remember(data, marksNow, course.id) {
+            data.courses.filter { it.id == course.id || (!it.hidden && !isPodcast(app, it) && !app.inPrivateFolder(it, marksNow)) }
+        }.notPrivate("course") { it.id }
+        val finishOffer = remember(nextPool, byId, course) {
+            ListFinish.offer(nextPool.map { c -> ListFinish.Part(c.id, c.title, c.lessons.map { it.id }) }, course.id, { byId[it]?.done == true }, canArchive = !course.hidden)
+        }
         LazyColumn(Modifier.weight(1f), state = listState, contentPadding = PaddingValues(bottom = 32.dp)) {
             if (q.isEmpty()) item("head") {
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -735,6 +745,19 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
                     val owner = m.lessons.firstOrNull()?.id ?: course.lessons.firstOrNull()?.id
                     if (q.isEmpty() && m.resources.isNotEmpty() && owner != null) item("r-" + m.id) { Files(app, owner, m.resources) }
                 }
+            }
+            val offer = finishOffer
+            if (q.isEmpty() && !selecting && offer != null) item("finish") {
+                FinishRow(offer, p.total, archive = "Hide this course", onClick = {
+                    when (offer) {
+                        is ListFinish.Offer.Next -> { onBack(); nav.openCourse(offer.id) }
+                        ListFinish.Offer.Archive -> {
+                            app.courses.editCourse(course.id) { it.copy(hidden = true) }
+                            CourseNotice.post("Hid ${course.title}") { app.courses.editCourse(course.id) { it.copy(hidden = false) } }
+                            onBack()
+                        }
+                    }
+                })
             }
         }
     }

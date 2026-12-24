@@ -468,6 +468,7 @@ fun HomeScreen(
                 playlists = playlists, videos = if (query.isBlank()) videos else videos.filter { it.matchesQuery(query) }, openId = openPlaylist,
                 onOpenPlaylist = { openPlaylist = it }, onOpenVideo = onOpen,
                 onMore = { actionsInPlaylist = true; actionsFor = it },
+                offerNext = query.isBlank(),
             )
             // The card above already shows this video, so it is not repeated here.
             val pinnedRow = pinned.filter { it.meta.id != resumeAll.firstOrNull()?.meta?.id }

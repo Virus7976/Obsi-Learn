@@ -678,6 +678,8 @@ fun LazyListScope.playlistsTab(
     onOpenPlaylist: (String?) -> Unit,
     onOpenVideo: (String) -> Unit,
     onMore: (String) -> Unit,
+    /** False while searching: a playlist whose every lesson is done then ends with no "Next" row. */
+    offerNext: Boolean = true,
 ) {
     val open = playlists.firstOrNull { it.id == openId }
     if (open == null) {
@@ -695,6 +697,17 @@ fun LazyListScope.playlistsTab(
         EmptyState(Icons.AutoMirrored.Rounded.PlaylistPlay, "This playlist is empty", "Hold a lesson and tap Add to a playlist. Or pick several, then Add to a playlist.")
     }
     items(inList, key = { "plv" + it.meta.id }) { v -> QueueRow(v, onClick = { onOpenVideo(v.meta.id) }, onLongClick = { onMore(v.meta.id) }, trailing = { MoreButton { onMore(v.meta.id) } }) }
+    // Every lesson done: one row at the foot opens the next playlist with something left. Never a dialog.
+    if (offerNext && inList.isNotEmpty()) item("plv-finish") {
+        val offer = remember(playlists, videos, open.id) {
+            val kept = videos.associateBy { it.meta.id }
+            ListFinish.offer(
+                playlists.filter { !it.folder }.map { p -> ListFinish.Part(p.id, p.title, p.videoIds.filter { it in kept }) },
+                open.id, { kept[it]?.done == true }, canArchive = false,
+            )
+        }
+        if (offer is ListFinish.Offer.Next) FinishRow(offer, inList.size, onClick = { onOpenPlaylist(offer.id) })
+    }
 }
 
 @Composable

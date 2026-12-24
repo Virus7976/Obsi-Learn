@@ -958,7 +958,11 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
         placed = true
         if (app.pendingSeek.value?.first == videoId) return@LaunchedEffect
         settleText()
-        d.wordAtTime(app.player.state.value.positionSec).takeIf { it > 0 }?.let { tv.scrollToWord(it) }
+        // Opened cold (the Continue shortcut, a widget, the notification): the player may not have this lesson yet,
+        // and its position then is 0 or another lesson's. The place it was told to start at is where you are.
+        val now = app.player.state.value
+        val at = if (now.videoId == videoId && now.positionSec > 0) now.positionSec else (app.startOf(video).takeIf { !video.done } ?: video.resumeSec)
+        d.wordAtTime(at).takeIf { it > 0 }?.let { tv.scrollToWord(it) }
     }
 
     if (showSave) {

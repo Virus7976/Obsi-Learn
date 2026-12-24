@@ -62,9 +62,13 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -108,8 +112,10 @@ import androidx.compose.material.icons.rounded.PlayCircle
  *
  * Filters stay hidden until a colon is typed (`by:`, `tag:`, `is:new`, `in:files`, `after:7d`, `>20m`, see
  * [LibrarySearch]); then a row of hints unfolds under the box. The keyboard's search key opens the top result.
- * With the box empty: recent searches and what you opened from search lately, each one swipe from gone (with
- * Undo). [startWith] opens it with words already in, like the last search (hold the search button).
+ * With the box empty: your last searches and what you opened from search lately, each one a hold or a swipe
+ * from gone (with Undo). A search you only read the results of is kept too, when the sheet closes. Undo for a
+ * hold menu's one-tap changes shows on the sheet's own notice line. [startWith] opens it with words already in,
+ * like the last search (hold the search button).
  */
 @Composable
 fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit, startWith: String = "") {
@@ -125,6 +131,9 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit, 
     val savedOpens by SearchHistory.opens.collectAsState()
     val opens = savedOpens ?: SearchHistory.load(androidx.compose.ui.platform.LocalContext.current)
     val undo = rememberSearchUndo()
+    // Notices with Undo show on the sheet itself: Home's line is hidden under it.
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     // What the filters can be, from your own courses: the teachers, courses and tags you have most of come first.
     val hintKeys = remember(videos) {
         SearchHints.standard(
@@ -184,6 +193,12 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit, 
     val others = rememberOtherHits(if (sq.hasFilters) "" else words)
     val counts = all.groupingBy { it.kind }.eachCount()
     val shown = if (filter == null || counts[filter] == null) all else all.filter { it.kind == filter }
+    // The words typed when the sheet closes, while they found something: kept as a recent search.
+    val closing = remember { arrayOf("") }
+    closing[0] = if (shown.isNotEmpty() || others.isNotEmpty()) query else ""
+    DisposableEffect(Unit) {
+        onDispose { closing[0].takeIf { it.isNotBlank() }?.let { q -> app.settings.update { it.copy(recentSearches = SearchHistory.keepOnClose(it.recentSearches, q, found = true)) } } }
+    }
 
     // A hold on a lesson's row: the same menu as on Home, out of the row. A deeper choice opens its sheet.
     var holdKey by remember { mutableStateOf<String?>(null) }
@@ -216,6 +231,7 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit, 
     }
 
     SmoothSheet(onDismissRequest = onDismiss, sheetState = sheet) {
+        Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
             // The same round box as the other Obsi apps, so filters colour in it the same way.
             SearchField(
@@ -299,14 +315,22 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit, 
                             if (id != null && holdKey == hitKey(h)) VideoHoldMenu(
                                 id, holdOpen, onDismiss = { holdOpen = false }, onOpen = { nav.openVideo(it); onDismiss() },
                                 onSheet = { step -> actionsStep = step; actionsFor = id },
-                                onToggleDone = { x -> videos.firstOrNull { it.meta.id == x }?.let { app.setDone(x, !it.done) } },
-                                notice = { said, _ -> android.widget.Toast.makeText(ctx, said, android.widget.Toast.LENGTH_SHORT).show() },
+                                onToggleDone = { x ->
+                                    videos.firstOrNull { it.meta.id == x }?.let { v ->
+                                        val was = v.done
+                                        app.setDone(x, !was)
+                                        scope.undoNotice(snackbar, if (was) "Marked as not done" else "Marked as done") { app.setDone(x, was) }
+                                    }
+                                },
+                                notice = { said, back -> scope.undoNotice(snackbar, said, back) },
                             )
                         }
                     }
                     otherAppsResults(others, words)
                 }
             }
+        }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).imePadding().navigationBarsPadding().padding(bottom = 8.dp)) { ObsiSnackbar(it) }
         }
     }
     actionsFor?.let { id -> VideoActionsSheet(id, startStep = actionsStep, onDismiss = { actionsFor = null; actionsStep = null }) }
