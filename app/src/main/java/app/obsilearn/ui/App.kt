@@ -322,8 +322,10 @@ fun AppRoot(app: ObsiLearnApp, incomingLink: String?, onLinkConsumed: () -> Unit
                             appPages = listOf(
                                 // How many courses, at a glance.
                                 SettingsEntry("learn", "Courses and transcripts", "Sources, transcripts, offline", Icons.Rounded.School, app.courses.state.collectAsState().value.courses.count { !it.hidden && !isPodcast(app, it) }.let { n -> if (n == 1) "1 course" else "$n courses" }),
-                                SettingsEntry("vaultnotes", "Vault notes", "Course progress notes in your vault", Icons.Rounded.Description),
-                                SettingsEntry("listen", "Read aloud", "Voice, speed, offline audio", Icons.Rounded.Headphones),
+                                // On: the folder the notes go in. Off when course notes are off.
+                                SettingsEntry("vaultnotes", "Vault notes", "Course progress notes in your vault", Icons.Rounded.Description,
+                                    if (!app.learn.state.collectAsState().value.progressNotes) "Off" else app.notesFolder().substringAfterLast('/').ifBlank { "On" }),
+                                SettingsEntry("listen", "Read aloud", "Voice, speed, offline audio", Icons.Rounded.Headphones, rememberListenValue()),
                             ),
                             onAppPage = { id -> push(when (id) { "learn" -> Screen.LearnSettings; "listen" -> Screen.Listen; else -> Screen.VaultNotes }) },
                         )

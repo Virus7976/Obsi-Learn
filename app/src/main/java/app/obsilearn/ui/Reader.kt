@@ -1043,7 +1043,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     listOfNotNull(
                         video.meta.author.takeIf { it.isNotBlank() },
                         Template.formatDate(video.meta.published, "D MMM, YYYY"),
-                    ).joinToString("  ·  "),
+                    ).joinToString(" · "),
                     style = MaterialTheme.typography.labelLarge,
                     color = scheme.primary,
                 )

@@ -694,15 +694,15 @@ private fun VideoRow(v: SavedVideo, onMore: (String) -> Unit, onHold: ((String) 
         LessonArt(v.meta.id, Modifier.width(104.dp).aspectRatio(16 / 9f).clip(RoundedCornerShape(Radius.thumb)), alpha = if (v.done) 0.5f else 1f)
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Text(v.meta.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-            val facts = listOfNotNull(
+            // Most useful first, since a long line is cut at the end: how much is left (or how long), then
+            // highlights, then who made it. Clipped lives in its sheet.
+            val facts = RowLines.join(
+                // A file's place is a word, so it has no time.
+                when { v.done -> "Done"; v.meta.isFile -> null; else -> RowLines.left(v.positionSec, v.meta.durationSec.toDouble()) ?: RowLines.length(v.meta.durationSec.toDouble()) },
+                RowLines.highlights(v.highlights.size),
                 v.meta.author.takeIf { it.isNotBlank() },
-                // How long, or how much is left once started. A file's place is a word, so it has no time.
-                if (v.done || v.meta.isFile) null else RowLines.left(v.positionSec, v.meta.durationSec.toDouble()) ?: RowLines.length(v.meta.durationSec.toDouble()),
-                v.highlights.size.takeIf { it > 0 }?.let { if (it == 1) "1 highlight" else "$it highlights" },
-                "Done".takeIf { v.done },
-                "Clipped".takeIf { v.clippedAt > 0 },
             )
-            if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (facts.isNotEmpty()) Text(facts, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OfflineBadge(v.meta.id)
         }
         MoreButton { onMore(v.meta.id) }
@@ -828,7 +828,7 @@ private fun ContinueRow(v: SavedVideo, onMore: (String) -> Unit, onDone: (String
                         else -> "$minutes min left"
                     },
                     v.meta.author,
-                ).filter { it.isNotBlank() }.joinToString("  ·  "),
+                ).filter { it.isNotBlank() }.joinToString(" · "),
                 Modifier.padding(top = 2.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
             )

@@ -382,7 +382,7 @@ private fun EpisodeRow(
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (done) { Icon(Icons.Rounded.CheckCircle, null, Modifier.size(14.dp), tint = scheme.primary); Spacer(Modifier.width(4.dp)) }
-                Text(bits.joinToString("  ·  "), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(bits.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 if (e.subs.isNotBlank()) {
                     Spacer(Modifier.width(6.dp))
                     Icon(Icons.Rounded.Subtitles, "Has a transcript", Modifier.size(14.dp), tint = scheme.onSurfaceVariant)

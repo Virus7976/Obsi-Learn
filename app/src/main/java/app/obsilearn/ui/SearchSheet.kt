@@ -25,6 +25,7 @@ import app.obsi.core.share.*
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -184,6 +185,12 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit, 
     val counts = all.groupingBy { it.kind }.eachCount()
     val shown = if (filter == null || counts[filter] == null) all else all.filter { it.kind == filter }
 
+    // A hold on a lesson's row: the same menu as on Home, out of the row. A deeper choice opens its sheet.
+    var holdKey by remember { mutableStateOf<String?>(null) }
+    var holdOpen by remember { mutableStateOf(false) }
+    var actionsFor by remember { mutableStateOf<String?>(null) }
+    var actionsStep by remember { mutableStateOf<String?>(null) }
+
     fun open(h: Hit) {
         if (query.isNotBlank()) app.settings.update { it.copy(recentSearches = SearchHistory.addSearch(it.recentSearches, query)) }
         // A file keeps its type and address with it, so it opens again from the empty box.
@@ -285,13 +292,24 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit, 
                     if (!sq.hasFilters) findByMeaning(words)
                     // Keys must never repeat, or the list crashes: the same word twice in one line is two hits.
                     items(shown.distinctBy { hitKey(it) }, key = { hitKey(it) }) { h ->
-                        HitRow(h) { open(h) }
+                        val lesson = (h.kind == HitKind.Video || h.kind == HitKind.Highlight || h.kind == HitKind.Text)
+                        val id = h.videoId.takeIf { lesson && it.isNotEmpty() && videos.any { v -> v.meta.id == it } }
+                        Box {
+                            HitRow(h, onLongClick = id?.let { { holdKey = hitKey(h); holdOpen = true } }) { open(h) }
+                            if (id != null && holdKey == hitKey(h)) VideoHoldMenu(
+                                id, holdOpen, onDismiss = { holdOpen = false }, onOpen = { nav.openVideo(it); onDismiss() },
+                                onSheet = { step -> actionsStep = step; actionsFor = id },
+                                onToggleDone = { x -> videos.firstOrNull { it.meta.id == x }?.let { app.setDone(x, !it.done) } },
+                                notice = { said, _ -> android.widget.Toast.makeText(ctx, said, android.widget.Toast.LENGTH_SHORT).show() },
+                            )
+                        }
                     }
                     otherAppsResults(others, words)
                 }
             }
         }
     }
+    actionsFor?.let { id -> VideoActionsSheet(id, startStep = actionsStep, onDismiss = { actionsFor = null; actionsStep = null }) }
 }
 
 private fun hitKey(h: Hit) = listOf(h.kind.name, h.videoId, h.sec.toString(), h.ref, h.snippetMatch?.first?.toString().orEmpty(), h.title).joinToString("|")
@@ -367,11 +385,12 @@ private fun EmptyState(
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun HitRow(h: Hit, onClick: () -> Unit) {
+private fun HitRow(h: Hit, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 9.dp),
+        Modifier.fillMaxWidth().combinedClickable(onLongClick = onLongClick, onClick = onClick).padding(horizontal = 20.dp, vertical = 9.dp),
         verticalAlignment = Alignment.Top,
     ) {
         when (h.kind) {
@@ -409,7 +428,7 @@ private fun HitRow(h: Hit, onClick: () -> Unit) {
                     )
                 }
                 Text(
-                    h.title + if (h.subtitle.isNotBlank()) "  ·  " + h.subtitle else "",
+                    h.title + if (h.subtitle.isNotBlank()) " · " + h.subtitle else "",
                     style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 2.dp),
                 )

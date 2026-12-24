@@ -63,6 +63,7 @@ import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.IosShare
@@ -360,6 +361,11 @@ fun VideoActionsSheet(
                     ListRow(Icons.Rounded.Description, "Open note") { if (openVideoNote(ctx, app, v)) onDismiss() }
                     RowDivider()
                 }
+                // Everything AI made or found for this one, to see or undo. Only when there is something.
+                rememberAiDidFor("learn:$videoId")?.let { did ->
+                    ListRow(Icons.Rounded.AutoAwesome, "What AI did for this", subtitle = did) { AnalysisUi.openAiDid(ctx, "learn:$videoId"); onDismiss() }
+                    RowDivider()
+                }
                 // Category and tags: all the typing lives here, never on the first page.
                 if (inLib) {
                     ListRow(Icons.Rounded.Edit, "Edit details") { go("details") }
@@ -476,6 +482,8 @@ fun VideoHoldMenu(
     onSheet: (String?) -> Unit,
     onToggleDone: (String) -> Unit,
     notice: (String, () -> Unit) -> Unit,
+    /** Starts picking several, with this one picked: "Select several", last. Null where a list cannot pick. */
+    onSelect: (() -> Unit)? = null,
 ) {
     val app = LocalApp.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -504,6 +512,7 @@ fun VideoHoldMenu(
         saveShare = HoldItem("Save and share…", Icons.Rounded.IosShare) { onSheet("export") },
         more = HoldItem("More…", Icons.Rounded.MoreHoriz) { onSheet(null) },
         remove = HoldItem("Remove", Icons.Rounded.Delete, danger = true) { onSheet("remove") },
+        onSelect = onSelect,
     )
 }
 
@@ -848,10 +857,10 @@ fun QueueRow(v: SavedVideo, onClick: () -> Unit, onLongClick: (() -> Unit)? = nu
         )
         Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(v.meta.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-            // Who, and how long it plays (or how much is left), so the queue's length reads at a glance.
+            // How long it plays (or how much is left), then who, so the queue's length reads at a glance.
             val time = if (v.done || v.meta.isFile) null else RowLines.left(v.positionSec, v.meta.durationSec.toDouble()) ?: RowLines.length(v.meta.durationSec.toDouble())
             Text(
-                listOfNotNull(v.meta.author.takeIf { it.isNotBlank() }, time).joinToString("  ·  "),
+                RowLines.join(time, v.meta.author.takeIf { it.isNotBlank() }),
                 maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             OfflineBadge(v.meta.id)

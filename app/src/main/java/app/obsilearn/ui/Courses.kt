@@ -70,6 +70,7 @@ import app.obsi.core.ui.SelectAction
 import app.obsi.core.ui.SelectBar
 import app.obsi.core.ui.undoNotice
 import app.obsi.core.data.WATCH_LATER
+import app.obsi.core.data.Usual
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import app.obsi.core.ui.QueueAddedHost
 import app.obsi.core.ui.FolderOptionsSheet
@@ -86,6 +87,8 @@ import app.obsi.core.ui.EmptyState
 import app.obsi.core.ui.Radius
 import app.obsi.core.ui.DrawerMenu
 import app.obsi.core.ui.MenuItem
+import app.obsi.core.ui.HoldItem
+import app.obsi.core.ui.LibraryHoldMenu
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -387,7 +390,7 @@ private fun CourseCard(app: ObsiLearnApp, c: Course, p: CourseProgress, onOpen: 
                 listOfNotNull(
                     if (p.total == 0) "No lessons" else "${p.done} of ${p.total} lessons",
                     p.next?.let { "Next: " + it.title },
-                ).joinToString("  ·  "),
+                ).joinToString(" · "),
                 style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
@@ -487,6 +490,31 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
         notice(doneWords(list.size, done), undo)
     }
     fun togglePick(id: String) { picked = if (id in pickedSet) picked - id else picked + id }
+    // A hold on a lesson: the same menu as on Home, out of the row, with Select several last. While picking, a
+    // hold picks.
+    var lessonHold by remember { mutableStateOf<String?>(null) }
+    var lessonHoldOpen by remember { mutableStateOf(false) }
+    var lessonStep by remember { mutableStateOf<String?>(null) }
+    val lessonMenu: @Composable (String) -> Unit = { id ->
+        if (lessonHold == id) {
+            val close = { lessonHoldOpen = false }
+            if (byId[id] != null) VideoHoldMenu(
+                id, lessonHoldOpen, onDismiss = close, onOpen = { nav.openVideo(it) },
+                onSheet = { step -> lessonStep = step; lessonSheet = id },
+                onToggleDone = { x -> markDone(listOf(x), byId[x]?.done != true) },
+                notice = { said, undo -> scope.undoNotice(snackbar, said, undo) },
+                onSelect = { togglePick(id) },
+            )
+            // Not in the library yet: what works on any lesson.
+            else LibraryHoldMenu(
+                lessonHoldOpen, close,
+                open = HoldItem("Play", Icons.Rounded.PlayArrow) { nav.openVideo(id) },
+                done = HoldItem("Mark as done", Icons.Rounded.CheckCircle) { markDone(listOf(id), true) },
+                more = HoldItem("More…", Icons.Rounded.MoreHoriz) { lessonSheet = id },
+                onSelect = { togglePick(id) },
+            )
+        }
+    }
     // The many-picked bar: what it is waiting on (a playlist, a tag, a category, or a yes to Remove).
     var addingToList by remember { mutableStateOf<List<String>?>(null) }
     var tagging by remember { mutableStateOf<List<String>?>(null) }
@@ -684,6 +712,7 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
                         // Swipe a lesson: right for Done (or Not done), left for Pin (or Unpin) once it is in the
                         // library. The tick and the hold menu do the same; Play next is in the hold menu.
                         val lv = byId[l.id]
+                        Box {
                         SwipeDone(
                             done = lv?.done == true,
                             onToggle = { markDone(listOf(l.id), lv?.done != true) },
@@ -695,10 +724,12 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
                             app, l, byId[l.id], saved[l.id], saving[l.id], writing[l.id], l.id in hasTranscript, rounds.times(l.id),
                             selecting = selecting, picked = l.id in pickedSet || l.id == lit,
                             onOpen = { if (selecting) togglePick(l.id) else nav.openVideo(l.id) },
-                            onHold = { togglePick(l.id) },
+                            onHold = { if (selecting) togglePick(l.id) else { lessonHold = l.id; lessonHoldOpen = true } },
                             onTick = { markDone(listOf(l.id), byId[l.id]?.done != true) },
                             onMore = { lessonSheet = l.id },
                         )
+                        }
+                        lessonMenu(l.id)
                         }
                     }
                     val owner = m.lessons.firstOrNull()?.id ?: course.lessons.firstOrNull()?.id
@@ -760,12 +791,18 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 8.dp)) { ObsiSnackbar(it) }
     }
     addingToList?.let { list ->
-        val lists = remember(list) { app.playlists.all.value.filter { !it.folder && it.id != WATCH_LATER } }
+        // The playlist you add to last (or most) comes first, as in a lesson's own menu.
+        val lists = remember(list) {
+            val all = app.playlists.all.value.filter { !it.folder && it.id != WATCH_LATER }
+            val usual = Usual.guess(ctx, Usual.LIST, all.map { it.id })
+            all.sortedByDescending { it.id == usual }
+        }
         QuickPick(
             if (list.size == 1) "Add to a playlist" else "Add ${list.size} to a playlist", lists.map { PickItem(it.id, it.title) }, null,
             onPick = { p ->
                 addingToList = null
                 val target = lists.firstOrNull { it.id == p.id } ?: app.playlists.create(p.title.trim())
+                Usual.used(ctx, Usual.LIST, target.id)
                 val add = list.filter { it !in target.videoIds }
                 if (add.isNotEmpty()) {
                     app.playlists.addVideos(target.id, add)
@@ -809,7 +846,7 @@ fun CourseScreen(courseId: String, onBack: () -> Unit) {
         )
     }
     if (sheet) CourseSheet(course.id, onDismiss = { sheet = false }, onNotice = { t, u -> notice(t, u) }, onHidden = onBack)
-    lessonSheet?.let { id -> VideoActionsSheet(id, onDismiss = { lessonSheet = null }) }
+    lessonSheet?.let { id -> VideoActionsSheet(id, startStep = lessonStep, onDismiss = { lessonSheet = null; lessonStep = null }) }
 }
 
 private fun roundDate(ms: Long): String =
@@ -910,6 +947,7 @@ private fun LessonRow(
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(l.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            // Most useful first, since the line is cut at the end: how much is left, then highlights, then the rest.
             val bits = buildList {
                 when {
                     done -> add("Done")
@@ -918,10 +956,10 @@ private fun LessonRow(
                     pos >= 5 -> add("At " + Transcripts.formatTime(pos))
                     dur > 0 -> add(Transcripts.formatTime(dur.toDouble()))
                 }
-                if (l.kind == "audio") add("Audio")
-                if (offlineMode == "video" || offlineMode == "files") add("Offline") else if (offlineMode == "audio") add("Offline audio")
                 val n = v?.highlights?.size ?: 0
                 if (n > 0) add("$n highlight" + if (n == 1) "" else "s")
+                if (l.kind == "audio") add("Audio")
+                if (offlineMode == "video" || offlineMode == "files") add("Offline") else if (offlineMode == "audio") add("Offline audio")
                 if (watched > 1) add("Watched $watched times")
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
