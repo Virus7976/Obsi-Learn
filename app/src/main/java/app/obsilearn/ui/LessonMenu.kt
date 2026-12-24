@@ -1,5 +1,7 @@
 package app.obsilearn.ui
 
+import app.obsi.core.export.AnalyzeMenuItem
+import app.obsi.core.export.AnalyzeState
 import app.obsi.core.ui.ContextMenuItem
 import app.obsi.core.ui.rememberSheetOrigin
 import app.obsi.core.ui.sheetOrigin
@@ -8,6 +10,7 @@ import app.obsi.core.ui.ColourGuideMenuItem
 import app.obsi.core.ui.contextRow
 import app.obsi.core.ai.HighlightContext
 import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
@@ -74,6 +77,8 @@ internal fun ColumnScope.LessonMenuItems(
     openFile: (uri: String, title: String, ext: String) -> Unit,
     /** Quick buttons that show as rows when they are not picked for the top. */
     always: List<String> = emptyList(),
+    /** Where this lesson's analysis is. Null (no AI set up, nothing to read): no Analyze row. */
+    analyze: AnalyzeState? = null,
 ) {
     val app = LocalApp.current
     val scheme = MaterialTheme.colorScheme
@@ -228,6 +233,13 @@ internal fun ColumnScope.LessonMenuItems(
             onClick = { close(); LearnExport.lesson(videoId, exportFrom) },
             modifier = Modifier.sheetOrigin(exportFrom),
         )
+        // Deep analysis, one tap from ⋮. Its name says when an analysis is ready to review.
+        if (analyze != null) {
+            val analyzeFrom = rememberSheetOrigin()
+            Box(Modifier.sheetOrigin(analyzeFrom)) {
+                AnalyzeMenuItem(analyze, "learn:$videoId") { close(); LearnExport.analyze(videoId, analyzeFrom) }
+            }
+        }
         MenuItem(
             text = { Text("About this lesson") },
             leadingIcon = { Icon(Icons.Rounded.Description, null) },

@@ -1,4 +1,6 @@
 package app.obsilearn.ui
+import app.obsi.core.export.AnalyzeState
+import app.obsi.core.export.rememberAnalyzeState
 import app.obsi.core.phone.Haptics
 import app.obsi.core.time.TimeClient
 import app.obsi.core.ui.HighlightNoteBar
@@ -576,6 +578,11 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
             val noPicture by remember { derivedStateOf { ps.value.noPicture } }
             LaunchedEffect(noPicture) { if (noPicture) snackbar.showSnackbar("This lesson has sound only.") }
             val courseName = remember(videoId) { app.courses.find(videoId)?.first?.title.orEmpty() }
+            // ⋮ › Analyze…: with AI set up and words or highlights to read. A ring on ⋮ when one is ready to review.
+            val analyze = rememberAnalyzeState(
+                "learn:$videoId", video.meta.title.ifBlank { "Lesson" },
+                available = !transcript?.cues.isNullOrEmpty() || video.highlights.any { it.text.isNotBlank() || it.note.isNotBlank() },
+            )
             if (!immersive) ReaderHeader(
                 title = video.meta.title, author = video.meta.author, thumb = video.meta.thumb, ps = ps, host = app.player,
                 collapsed = collapsed, onExpand = { collapsed = false }, onBack = { if (stage.full) stage.back() else onBack() },
@@ -592,6 +599,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                 timeSuggest = if (playing) TimeClient.suggestion("Learning", courseName.ifBlank { video.meta.title }, null) else null,
                 peekBusy = searching || editingId != null,
                 backTo = backTo,
+                menuRing = analyze == AnalyzeState.Ready,
             ) {
                 // Quick buttons you pick, then one row per group. See LessonMenu.kt.
                 val watching = ps.value.videoOn
@@ -630,6 +638,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     close = { menu = false }, onAbout = { showAbout = true }, onActions = { showActions = true },
                     onPlayback = { showPlayback = true },
                     openFile = { uri, title, ext -> openFile(ctx, app, videoId, uri, title, ext) },
+                    analyze = analyze,
                 )
             }
 

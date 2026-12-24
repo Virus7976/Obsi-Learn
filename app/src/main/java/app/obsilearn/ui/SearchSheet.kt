@@ -7,6 +7,10 @@ import app.obsi.core.data.TextIndex.Item as IndexItem
 import app.obsilearn.data.searchLessons
 import app.obsi.core.ai.Meaning
 import app.obsi.core.ui.findByMeaning
+import app.obsi.core.export.AnalyzeSearch
+import app.obsi.core.export.analyzeResult
+import app.obsi.core.ui.knowledgeResults
+import app.obsi.core.ui.knowledgeOffers
 import app.obsi.core.ui.rememberOtherHits
 import app.obsi.core.ui.rememberOthersDue
 import app.obsi.core.data.Transcripts
@@ -262,7 +266,7 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit, 
                     videosWithHighlights = videos,
                     onOpen = ::open,
                 )
-            } else if (shown.isEmpty() && others.isEmpty() && (sq.hasFilters || !Meaning.offered(words))) {
+            } else if (shown.isEmpty() && others.isEmpty() && (sq.hasFilters || (!AnalyzeSearch.matches(words) && !knowledgeOffers(ctx, words))) && (sq.hasFilters || !Meaning.offered(words))) {
                 Text(
                     when {
                         sq.badDates.isNotEmpty() -> "\"${sq.badDates.first().value}\" is not a date this can read. Try 2024-03, 7d or month."
@@ -274,6 +278,10 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit, 
             } else {
                 LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 8.dp)) {
                     // One quiet row finds your highlights by meaning, not only by their words. Not for a filtered search.
+                    // "analyze", "deep" or "AI": your analyses, or how to set AI up.
+                    if (!sq.hasFilters) analyzeResult(words)
+                    // Ask, Everything about X, what AI did and what it found in your items.
+                    if (!sq.hasFilters) knowledgeResults(words)
                     if (!sq.hasFilters) findByMeaning(words)
                     // Keys must never repeat, or the list crashes: the same word twice in one line is two hits.
                     items(shown.distinctBy { hitKey(it) }, key = { hitKey(it) }) { h ->

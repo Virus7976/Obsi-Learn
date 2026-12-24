@@ -35,6 +35,8 @@ import app.obsi.core.export.ChunkDownload
 import app.obsi.core.export.ExportNames
 import app.obsi.core.export.ExportOption
 import app.obsi.core.export.analyzeOptions
+import app.obsi.core.export.ANALYZE_GROUP
+import app.obsi.core.export.AnalyzeSheet
 import app.obsi.core.export.ExportPanel
 import app.obsi.core.export.ExportPictures
 import app.obsi.core.export.ExportSave
@@ -66,6 +68,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import app.obsi.core.export.AnalyzePanel
 
 /**
  * Save and share in ObsiLearn: one sheet (core's [ExportSheet]) for a lesson, a lesson's file, a podcast episode or a
@@ -88,7 +91,8 @@ object LearnExport {
         data class Course(val id: String) : Target
     }
 
-    private class Ask(val target: Target, val origin: SheetOrigin?)
+    /** [analyze]: only the Analyze rows, as the Analyze sheet (⋮ › Analyze…). */
+    private class Ask(val target: Target, val origin: SheetOrigin?, val analyze: Boolean = false)
 
     /** The rows of one sheet, and the title it shows and names its files by. Empty options: nothing to save. */
     private class Built(val title: String, val options: List<ExportOption>)
@@ -99,6 +103,9 @@ object LearnExport {
 
     /** Opens the sheet for one lesson, or one lesson's file. [origin] is the menu row or button it grows from. */
     fun lesson(id: String, origin: SheetOrigin? = null) { ask = Ask(Target.Lesson(id), origin) }
+
+    /** Opens the Analyze sheet for one lesson: your highlights, deep analysis and past analyses. */
+    fun analyze(id: String, origin: SheetOrigin? = null) { ask = Ask(Target.Lesson(id), origin, analyze = true) }
 
     /** Opens the sheet for a whole course or podcast show. */
     fun course(id: String, origin: SheetOrigin? = null) { ask = Ask(Target.Course(id), origin) }
@@ -119,12 +126,17 @@ object LearnExport {
                 }.getOrElse { Built("", emptyList()) }
             }
         }
-        val b = built ?: return
+        val got = built ?: return
+        val b = if (a.analyze) Built(got.title, got.options.filter { it.group == ANALYZE_GROUP }) else got
         if (b.options.isEmpty()) {
             LaunchedEffect(a) {
                 if (ask === a) ask = null
-                Toast.makeText(ctx, "There is nothing to save here yet.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, if (a.analyze) "This lesson has no words or highlights to analyze yet." else "There is nothing to save here yet.", Toast.LENGTH_SHORT).show()
             }
+            return
+        }
+        if (a.analyze) {
+            AnalyzeSheet(b.title, b.options, onDismiss = { if (ask === a) ask = null }, origin = a.origin)
             return
         }
         ExportSheet(title = b.title, options = b.options, onDismiss = { if (ask === a) ask = null }, origin = a.origin)
@@ -146,6 +158,18 @@ object LearnExport {
             )
             else -> ExportPanel(b.title, b.options, onBack = onBack)
         }
+    }
+
+    /** Only the Analyze rows, as a step inside a lesson's hold menu, with a back arrow. */
+    @Composable
+    internal fun LessonAnalyzePanel(videoId: String, onBack: () -> Unit) {
+        val app = LocalApp.current
+        val built by produceState<Built?>(null, videoId) {
+            value = withContext(Dispatchers.IO) { runCatching { lessonOptions(app, videoId) }.getOrElse { Built("", emptyList()) } }
+        }
+        val b = built
+        if (b == null) Box(Modifier.fillMaxWidth().height(180.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        else AnalyzePanel(b.title, b.options, onBack)
     }
 
     // ------------------------------------------------------------------ a lesson

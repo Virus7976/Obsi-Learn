@@ -103,6 +103,8 @@ import app.obsilearn.data.SavedVideo
 import app.obsi.core.obsidian.Sender
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
+import app.obsi.core.export.AnalyzeListRow
+import app.obsi.core.export.rememberAnalyzeState
 
 val LibrarySorts = listOf(
     "recent" to "Recent",
@@ -307,7 +309,13 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Vid
                     RowDivider()
                 }
                 // Its video or sound, captions, transcript, highlights and the .obsi file, a step inside this sheet.
-                ListRow(Icons.Rounded.IosShare, "Save and share…") { go("export") }
+                ListRow(Icons.Rounded.IosShare, "Save and share…", subtitle = "Video, sound, transcript, notes and more") { go("export") }
+                // With AI set up: Analyze, as in the reader's ⋮.
+                val analyze = rememberAnalyzeState("learn:$videoId", v.meta.title.ifBlank { "Lesson" }, available = inLib)
+                if (analyze != null) {
+                    RowDivider()
+                    AnalyzeListRow(analyze, "learn:$videoId") { go("analyze") }
+                }
                 RowDivider()
                 ListRow(Icons.Rounded.MoreHoriz, "More") { go("more") }
             }
@@ -427,6 +435,7 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Vid
             back()
         }
         "export" -> LearnExport.LessonExportPanel(videoId, onBack = { back() })
+        "analyze" -> LearnExport.LessonAnalyzePanel(videoId, onBack = { back() })
         "remove" -> ConfirmStep("Remove this lesson?", "Its highlights and saved audio are removed from this phone. Your Obsidian note stays.", "Remove", "Keep", onBack = { back() }) { app.removeVideo(videoId); onDismiss() }
         else -> androidx.compose.runtime.LaunchedEffect(page) { step = null }
       } }
@@ -610,7 +619,7 @@ fun LazyListScope.playlistsTab(
     if (open == null) {
         if (playlists.isEmpty()) {
             item("pl-empty") {
-                EmptyState(Icons.AutoMirrored.Rounded.PlaylistPlay, "No playlists yet", "Tap New playlist.")
+                EmptyState(Icons.AutoMirrored.Rounded.PlaylistPlay, "No playlists yet", "Hold a lesson and tap Add to a playlist. Or tap New playlist.")
             }
         }
         items(playlists, key = { "pl" + it.id }) { p -> PlaylistRow(p, videos) { onOpenPlaylist(p.id) } }
@@ -618,6 +627,9 @@ fun LazyListScope.playlistsTab(
     }
     item("pl-head") { PlaylistHeader(open, onBack = { onOpenPlaylist(null) }) }
     val inList = open.videoIds.mapNotNull { id -> videos.firstOrNull { it.meta.id == id } }
+    if (inList.isEmpty()) item("plv-empty") {
+        EmptyState(Icons.AutoMirrored.Rounded.PlaylistPlay, "This playlist is empty", "Hold a lesson and tap Add to a playlist. Or pick several, then Add to a playlist.")
+    }
     items(inList, key = { "plv" + it.meta.id }) { v -> QueueRow(v, onClick = { onOpenVideo(v.meta.id) }, onLongClick = { onMore(v.meta.id) }, trailing = { MoreButton { onMore(v.meta.id) } }) }
 }
 
@@ -630,7 +642,12 @@ private fun PlaylistRow(p: Playlist, videos: List<SavedVideo>, onClick: () -> Un
         PlaylistThumb(p, videos, Modifier.width(116.dp))
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(p.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-            Text(videoCount(p.videoIds.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // How far through it you are, not just how big it is.
+            val done = remember(p.videoIds, videos) { val ids = p.videoIds.toHashSet(); videos.count { it.meta.id in ids && it.done } }
+            Text(
+                videoCount(p.videoIds.size) + if (done > 0) " · $done done" else "",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

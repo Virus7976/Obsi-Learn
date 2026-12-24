@@ -1,5 +1,6 @@
 package app.obsilearn.ui
 
+import app.obsi.core.export.AnalysesHomeRow
 import app.obsi.core.ui.notPrivate
 import app.obsilearn.data.SourceRules
 import app.obsi.core.widget.WidgetActions
@@ -497,6 +498,8 @@ fun HomeScreen(
                 Column(Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 16.dp)) {
                     Text("More", Modifier.padding(start = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (savedCount > 0) ListRow("Highlights", icon = Icons.Rounded.BorderColor, value = glanceCount(savedCount), onClick = nav.openHighlights)
+                    // What AI made (deep analyses), next to what you highlighted. Only once there is one.
+                    AnalysesHomeRow()
                     // With a daily goal, a ring on this row fills as you learn; hold it for your streak.
                     GoalStatsRow(nav.openStats)
                 }

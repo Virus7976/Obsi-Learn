@@ -13,6 +13,7 @@ import app.obsilearn.data.Course
 import app.obsilearn.data.Lesson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * ObsiLearn's own NFC tag actions, beside the ones every Obsi app has (Continue, Open a lesson, Play or pause, Sleep
@@ -34,6 +35,8 @@ object LearnNfc {
             front = true,
             // Courses you played last first, podcasts after them: a tag made from an idea guesses the course you are on.
             options = { ctx, _ ->
+                // Asked from another app's Tags screen, this app may have just started: wait for the courses.
+                withTimeoutOrNull(5_000L) { learn.courses.awaitLoaded() }
                 val recent = learn.recent(ctx.applicationContext, 60).mapNotNull { learn.courses.find(it.id)?.first?.id }.distinct()
                 learn.courses.courses
                     .sortedWith(compareBy<Course>({ learn.isFeed(it) }, { recent.indexOf(it.id).let { i -> if (i < 0) Int.MAX_VALUE else i } }))
