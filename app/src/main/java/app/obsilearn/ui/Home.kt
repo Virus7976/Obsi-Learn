@@ -283,9 +283,10 @@ fun HomeScreen(
     var holdId by remember { mutableStateOf<String?>(null) }
     var holdOpen by remember { mutableStateOf(false) }
     var actionsStep by remember { mutableStateOf<String?>(null) }
-    val hold: (String) -> Unit = { holdId = it; holdOpen = true }
-    val holdMenu: @Composable (String) -> Unit = { id ->
-        if (holdId == id) VideoHoldMenu(
+    // The same lesson can be in two lists at once (Pick up and Pinned), so the key carries the list too.
+    fun holdIn(list: String): (String) -> Unit = { holdId = list + ":" + it; holdOpen = true }
+    val holdMenu: @Composable (String, String) -> Unit = { list, id ->
+        if (holdId == list + ":" + id) VideoHoldMenu(
             id, holdOpen, onDismiss = { holdOpen = false }, onOpen = onOpen,
             onSheet = { step -> actionsInPlaylist = false; actionsStep = step; actionsFor = id },
             onToggleDone = { toggleDone(it) },
@@ -387,7 +388,7 @@ fun HomeScreen(
             if (browsing && resumeAll.isNotEmpty()) {
                 item("resume-label") { SectionHeader("Pick up where you left off", resumeAll.size, limit = 3) { page = "resume" } }
                 items(resumeAll.take(3), key = { "r" + it.meta.id }) { v ->
-                    androidx.compose.foundation.layout.Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { SwipeDone(v.done, { toggleDone(v.meta.id) }, pinned = v.pinned, onPin = { togglePin(v.meta.id) }) { ContinueRow(v, onMoreVideo, ::toggleDone, onHold = hold) { onOpen(v.meta.id) } }; holdMenu(v.meta.id) }
+                    androidx.compose.foundation.layout.Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { SwipeDone(v.done, { toggleDone(v.meta.id) }, pinned = v.pinned, onPin = { togglePin(v.meta.id) }) { ContinueRow(v, onMoreVideo, ::toggleDone, onHold = holdIn("r")) { onOpen(v.meta.id) } }; holdMenu("r", v.meta.id) }
                 }
             }
 
@@ -472,7 +473,7 @@ fun HomeScreen(
             val pinnedRow = pinned.filter { it.meta.id != resumeAll.firstOrNull()?.meta?.id }
             if (browsing && pinnedRow.isNotEmpty()) {
                 item("pinned-label") { SectionHeader("Pinned", pinned.size, limit = 3) { page = "pinned" } }
-                items(pinnedRow.take(3), key = { "pn" + it.meta.id }) { v -> androidx.compose.foundation.layout.Box { SwipeDone(v.done, { toggleDone(v.meta.id) }, pinned = v.pinned, onPin = { togglePin(v.meta.id) }) { VideoRow(v, onMoreVideo, onHold = hold) { onOpen(v.meta.id) } }; holdMenu(v.meta.id) } }
+                items(pinnedRow.take(3), key = { "pn" + it.meta.id }) { v -> androidx.compose.foundation.layout.Box { SwipeDone(v.done, { toggleDone(v.meta.id) }, pinned = v.pinned, onPin = { togglePin(v.meta.id) }) { VideoRow(v, onMoreVideo, onHold = holdIn("pn")) { onOpen(v.meta.id) } }; holdMenu("pn", v.meta.id) } }
             }
             if (browsing && playlists.isNotEmpty()) {
                 item("pl-label") { SectionHeader("Playlists", playlists.size, limit = 3) { page = "playlists" } }
@@ -497,7 +498,7 @@ fun HomeScreen(
                 } else {
                     val list = (if (page == "pinned") pinned else resumeAll).filter { it.matchesQuery(query) }
                     if (list.isEmpty()) item("page-none") { Text("Nothing here matches.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    items(list, key = { "pg" + it.meta.id }) { v -> androidx.compose.foundation.layout.Box { SwipeDone(v.done, { toggleDone(v.meta.id) }, pinned = v.pinned, onPin = { togglePin(v.meta.id) }) { VideoRow(v, onMoreVideo, onHold = hold) { onOpen(v.meta.id) } }; holdMenu(v.meta.id) } }
+                    items(list, key = { "pg" + it.meta.id }) { v -> androidx.compose.foundation.layout.Box { SwipeDone(v.done, { toggleDone(v.meta.id) }, pinned = v.pinned, onPin = { togglePin(v.meta.id) }) { VideoRow(v, onMoreVideo, onHold = holdIn("pg")) { onOpen(v.meta.id) } }; holdMenu("pg", v.meta.id) } }
                 }
             }
 
