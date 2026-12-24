@@ -79,7 +79,7 @@ Any layout works: one folder of videos, a folder for each module, or a folder of
 
 | | |
 |---|---|
-| **Pick up where you left off** | Every course shows how far you are and what comes next. |
+| **Learning now** | Every course shows how far you are and what comes next. |
 | **Offline** | Save a lesson, a module or a whole course on the phone: the full video, or the sound only. Sound only is much smaller. |
 | **Listen with the screen off** | Lessons keep playing in the background and on the lock screen. |
 | **Speed** | Play faster or slower, from the player. |

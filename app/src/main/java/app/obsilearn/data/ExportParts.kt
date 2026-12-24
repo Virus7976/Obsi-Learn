@@ -65,8 +65,9 @@ object ExportParts {
     /**
      * A lesson (or a lesson's file) as a document: its transcript in timed paragraphs with the highlights marked in
      * place, then every highlight with its note, time and colour. [lines] is empty when it has no transcript.
+     * Each change of voice starts a paragraph, with the name in bold from [names] when you gave one.
      */
-    fun lessonDoc(v: SavedVideo, course: String, module: String, lesson: Lesson?, lines: List<Captions.Line>): ExportDoc {
+    fun lessonDoc(v: SavedVideo, course: String, module: String, lesson: Lesson?, lines: List<Captions.Line>, names: Map<String, String> = emptyMap()): ExportDoc {
         val meta = v.meta
         val file = meta.isFile
         val web = lesson?.media?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }.orEmpty()
@@ -88,13 +89,15 @@ object ExportParts {
             date = lesson?.published ?: 0L,
             kind = when { file -> "document"; lesson?.guid?.isNotBlank() == true -> "podcast"; else -> "lesson" },
             app = APP,
-            blocks = if (file) emptyList() else ExportDoc.timedParagraphs(lines),
+            blocks = if (file) emptyList() else ExportDoc.timedParagraphs(lines, names = names),
             highlights = marks,
             tags = v.tags,
             link = meta.url,
             summary = lesson?.summary.orEmpty(),
             properties = props,
             timeLink = if (file) null else { t: Double -> NoteBuilder.timeLink(meta.id, t) },
+            // A deep analysis links each point to its place: a lesson at its second, a file at its word.
+            openAt = { t: Double -> if (file) "obsilearn://file/${meta.id}?t=${t.toInt()}" else NoteBuilder.timeLink(meta.id, t) },
         ).markBody()
     }
 

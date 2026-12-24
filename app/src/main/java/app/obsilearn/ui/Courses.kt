@@ -373,7 +373,7 @@ private fun NoCourses(onAdd: () -> Unit) {
 
 /**
  * One course as a list row: its cover, its name, how many lessons you did and what is next, and a ring with
- * how far you are. A tap opens it; Pick up where you left off, above, is the one-tap way back in.
+ * how far you are. A tap opens it; Learning now, above, is the one-tap way back in.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

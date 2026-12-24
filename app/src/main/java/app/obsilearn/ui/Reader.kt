@@ -360,13 +360,18 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
 
     // The transcript as one block of text, built off the main thread.
     // The last one built is kept, so coming back to the lesson does not lay the whole text out again.
-    val docKey = listOf(settings.lineLength, settings.showTimestamps, video.chapters)
-    val doc by produceState(ReaderMemory.docFor(transcript, docKey), transcript, settings.lineLength, settings.showTimestamps, video.chapters) {
+    val docKey = listOf(settings.lineLength, settings.showTimestamps, settings.showSpeakers, video.chapters)
+    val doc by produceState(ReaderMemory.docFor(transcript, docKey), transcript, settings.lineLength, settings.showTimestamps, settings.showSpeakers, video.chapters) {
         val t = transcript
         value = ReaderMemory.docFor(t, docKey) ?: withContext(Dispatchers.Default) {
-            t?.let { TranscriptDoc.build(it.cues, video.chapters, settings.lineLength, settings.showTimestamps) }
+            t?.let { TranscriptDoc.build(it.cues, video.chapters, settings.lineLength, settings.showTimestamps, speakers = settings.showSpeakers) }
         }?.also { d -> ReaderMemory.docOf = t; ReaderMemory.docKey = docKey; ReaderMemory.doc = d }
     }
+    // The names you gave the voices in this lesson, and the speaker mark being named.
+    val speakerStore = remember { SpeakerNames.get(ctx) }
+    val allSpeakers by speakerStore.state.collectAsState()
+    val speakers = allSpeakers[videoId].orEmpty()
+    var namingTurn by remember(videoId) { mutableStateOf(-1) }
     val colors = remember(doc, video.highlights) { doc?.let { Highlights.colorByWord(it.words, video.highlights) } }
     val noted = remember(doc, video.highlights) { doc?.let { Highlights.notedRuns(it.words, video.highlights) } }
     val runs = remember(doc, video.highlights) { doc?.let { Highlights.runs(it.words, video.highlights) } }
@@ -716,7 +721,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                             }
                             textTools.attach(tv) { q -> searching = true; query = q; matchCount = tv.search(q); matchAt = if (matchCount > 0) 0 else -1 }
                             tv.onPaint = { a, b, color ->
-                                val next = Highlights.apply(video.highlights, d.words, d::plainText, a, b, color, settings.highlightStyle)
+                                val next = Highlights.apply(video.highlights, d.words, { x, y -> TranscriptTurns.text(d, x, y, speakers) }, a, b, color, settings.highlightStyle)
                                 app.library.edit(videoId) { it.copy(highlights = next) }
                                 app.settings.update { s -> s.copy(highlightColor = color) }
                                 // open the note bar on the highlight that was just made, with handles on it
@@ -726,12 +731,14 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                                 if (made != null) tv.post { tv.startResize(made.id, made.w0..made.w1) }
                             }
                             tv.onResize = { id, a, b ->
-                                app.library.edit(videoId) { it.copy(highlights = Highlights.resize(it.highlights, d.words, d::plainText, id, a, b)) }
+                                app.library.edit(videoId) { it.copy(highlights = Highlights.resize(it.highlights, d.words, { x, y -> TranscriptTurns.text(d, x, y, speakers) }, id, a, b)) }
                             }
                             tv.onErase = { a, b ->
                                 app.library.edit(videoId) { it.copy(highlights = Highlights.erase(it.highlights, d.words, d::plainText, a, b)) }
                             }
                             tv.bind(d, style)
+                            tv.onSpeakerHold = { t -> namingTurn = t }
+                            tv.speakerNames = speakers
                             colors?.let { tv.applyHighlights(it, runs.orEmpty()) }
                             noted?.let { tv.applyNotes(it) }
                             tv.setActive(androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { activeWord })
@@ -791,6 +798,13 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     enter = androidx.compose.animation.slideInVertically { it } + fadeIn(),
                     exit = androidx.compose.animation.slideOutVertically { it } + fadeOut(),
                 ) { NextLessonCard(videoId, markDone = false, Modifier.fillMaxWidth()) }
+            }
+            // Hold a speaker mark: name that voice, for every turn it takes.
+            doc?.let { d ->
+                if (namingTurn >= 0) SpeakerNamePick(
+                    videoId, d, namingTurn, "", video.meta.course.ifBlank { video.meta.author }, video.meta.title, video.meta.description,
+                    onDismiss = { namingTurn = -1 },
+                )
             }
             // Note bar for the highlight just made, or the one that was tapped.
             val editing = video.highlights.firstOrNull { it.id == editingId }

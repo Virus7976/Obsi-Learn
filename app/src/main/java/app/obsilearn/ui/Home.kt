@@ -212,8 +212,17 @@ fun HomeScreen(
     }
 
     // The Files tab took the place of Up next: a course has its own order, so a hand-made queue had little to do.
-    val visibleTabs = settings.homeTabs.map { if (it == "queue") "files" else it }.distinct().filter { it in HomeTabs.keys }.ifEmpty { listOf("library") }
-    var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(visibleTabs.first()) }
+    val pickedTabs = settings.homeTabs.map { if (it == "queue") "files" else it }.distinct().filter { it in HomeTabs.keys }.ifEmpty { listOf("library") }
+    var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(pickedTabs.first()) }
+    // The Queue tab, as in ObsiTube, comes by itself while a lesson waits or plays, and stays while you are on it.
+    val waitingCount = remember(queue, videos) { queueWaiting(queue, videos) }
+    val visibleTabs = if (waitingCount > 0 || nowId != null || tab == "queue") pickedTabs + "queue" else pickedTabs
+    // With nothing queued, the lesson the course goes on to (Settings › Learning › Go on to the next lesson).
+    val learnAuto by app.learn.state.collectAsState()
+    val courseNext = remember(nowId, waitingCount, videos, learnAuto.autoNext) {
+        val id = nowId
+        if (id == null || waitingCount > 0) null else app.upcoming(id)?.id?.let { n -> videos.firstOrNull { it.meta.id == n } }
+    }
     if (tab !in visibleTabs) tab = visibleTabs.first()
     tabRequest?.let { if (it in visibleTabs) tab = it; tabRequest = null }
     val showLibrary = tab == "library" || visibleTabs.size == 1
@@ -245,7 +254,7 @@ fun HomeScreen(
             else -> courseUi.back()
         }
     }
-    // Lessons of hidden courses stay out of Pick up where you left off. Worked out once per change, not per frame.
+    // Lessons of hidden courses stay out of Learning now. Worked out once per change, not per frame.
     val hiddenLessons = remember(courseState) { courseState.courses.filter { it.hidden }.flatMapTo(HashSet()) { c -> c.lessons.map { it.id } } }
     val libraryList = remember(videos) { videos.filter { it.playlistId.isEmpty() } }
     val resumeList = remember(libraryList, nowId, hiddenLessons) {
@@ -342,14 +351,14 @@ fun HomeScreen(
             state = listState,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(
                 top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 8.dp,
-                bottom = WindowInsets.systemBars.asPaddingValues().calculateBottomPadding() + if (visibleTabs.size > 1) 160.dp else 100.dp,
+                bottom = WindowInsets.systemBars.asPaddingValues().calculateBottomPadding() + if (visibleTabs.size > 1) 160.dp else if (nowId != null) 140.dp else 100.dp,
             ),
         ) {
             // The page's name, large, like a title in Apple's apps. The tabs that change it are at the bottom.
             item("head") {
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        if (visibleTabs.size > 1) HomeTabs.getValue(tab.takeIf { it in visibleTabs } ?: visibleTabs.first()) else "ObsiLearn",
+                        if (visibleTabs.size > 1) tabName(tab.takeIf { it in visibleTabs } ?: visibleTabs.first()) else "ObsiLearn",
                         Modifier.weight(1f),
                         style = MaterialTheme.typography.headlineMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
                         maxLines = 1,
@@ -386,7 +395,7 @@ fun HomeScreen(
 
             // First the thing you most likely came back for. One list, one shape: three rows you can scan, and the rest behind See all.
             if (browsing && resumeAll.isNotEmpty()) {
-                item("resume-label") { SectionHeader("Pick up where you left off", resumeAll.size, limit = 3) { page = "resume" } }
+                item("resume-label") { SectionHeader("Learning now", resumeAll.size, limit = 3) { page = "resume" } }
                 items(resumeAll.take(3), key = { "r" + it.meta.id }) { v ->
                     androidx.compose.foundation.layout.Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { SwipeDone(v.done, { toggleDone(v.meta.id) }, pinned = v.pinned, onPin = { togglePin(v.meta.id) }) { ContinueRow(v, onMoreVideo, ::toggleDone, onHold = holdIn("r")) { onOpen(v.meta.id) } }; holdMenu("r", v.meta.id) }
                 }
@@ -462,6 +471,7 @@ fun HomeScreen(
                 // Drag by the handle to reorder; not while the queue is filtered by a search.
                 onMove = if (query.isBlank()) ({ id, to -> app.queue.move(id, to) }) else null,
                 indexOf = { app.queue.ids.value.indexOf(it) },
+                then = if (query.isBlank()) courseNext else null,
             )
 
             if (inPlaylist) playlistsTab(
@@ -481,7 +491,7 @@ fun HomeScreen(
                 items(playlists.take(3), key = { "pc" + it.id }) { p -> PlaylistLine(p, videos) { openPlaylist = p.id } }
             }
             if (showLibrary && !inPlaylist && page != null) {
-                val pageTitle = when (page) { "playlists" -> "Playlists"; "resume" -> "Pick up where you left off"; else -> "Pinned" }
+                val pageTitle = when (page) { "playlists" -> "Playlists"; "resume" -> "Learning now"; else -> "Pinned" }
                 val pageCount = when (page) { "playlists" -> playlists.size; "resume" -> resumeAll.size; else -> pinned.size }
                 item("page-head") { BackRow(pageTitle, { page = null }, "$pageCount") }
                 if (page == "playlists") {
@@ -789,10 +799,20 @@ private fun BottomTabs(ids: List<String>, selected: String, queueCount: Int, onS
     FloatingTabs(
         ids.map { id ->
             val n = 0
-            TabItem(id, HomeTabs.getValue(id), tabIcon(id), n.takeIf { it > 0 }?.toString())
+            TabItem(id, tabName(id), tabIcon(id), n.takeIf { it > 0 }?.toString())
         },
         selected, onSelect, onReselect = onReselect,
     )
+
+/** A tab's name. Queue is not one you pick in Settings, so it is not in [HomeTabs]. */
+private fun tabName(id: String) = HomeTabs[id] ?: QueueWords.title
+
+/** How many lessons in [queue] are still in the library. */
+internal fun queueWaiting(queue: List<String>, videos: List<SavedVideo>): Int {
+    if (queue.isEmpty()) return 0
+    val ids = videos.mapTo(HashSet()) { it.meta.id }
+    return queue.count { it in ids }
+}
 
 private fun tabIcon(id: String) = when (id) {
     "feed" -> Icons.Rounded.Subscriptions

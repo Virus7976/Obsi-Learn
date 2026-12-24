@@ -69,10 +69,15 @@ object NoteBuilder : NoteShape<SavedVideo> {
     fun highlightsMarkdown(video: SavedVideo, settings: AppSettings): String =
         NoteKit.highlightsMarkdown(video.meta.id, video.highlights, settings, vocabFor(video)) { highlightEntry(video, it, settings) }
 
+    /** The names given to the voices of an item, by its id. The app sets it when it starts. */
+    @Volatile var speakerNames: (String) -> Map<String, String> = { emptyMap() }
+
+    /** The transcript for the note: one paragraph per line, a new one at each change of voice, names in bold when known. */
     fun transcriptMarkdown(video: SavedVideo, lines: List<Line>): String {
         val sb = StringBuilder()
         var chapterIdx = -1
-        for (l in lines) {
+        val names = runCatching { speakerNames(video.meta.id) }.getOrDefault(emptyMap())
+        for ((l, name) in TranscriptTurns.noteLines(lines, names)) {
             val ci = video.chapters.indexOfLast { it.start <= l.start + 0.5 }
             if (ci != chapterIdx && ci >= 0) {
                 if (sb.isNotEmpty()) sb.append("\n\n")
@@ -81,7 +86,9 @@ object NoteBuilder : NoteShape<SavedVideo> {
             }
             if (sb.isNotEmpty()) sb.append("\n\n")
             sb.append("[").append(Transcripts.formatTime(l.start)).append("](")
-                .append(timeLink(video.meta.id, l.start)).append(") ").append(l.text)
+                .append(timeLink(video.meta.id, l.start)).append(") ")
+            if (name != null) sb.append("**").append(name).append(":** ")
+            sb.append(l.text)
         }
         return sb.toString()
     }

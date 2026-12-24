@@ -815,6 +815,8 @@ fun LazyListScope.queueTab(
     onMove: ((String, Int) -> Unit)? = null,
     /** Where an id is in the queue right now. */
     indexOf: (String) -> Int = { queue.indexOf(it) },
+    /** With nothing in the queue: the lesson the course goes on to when this one ends (ObsiLearnApp.upcoming). */
+    then: SavedVideo? = null,
 ) {
     val now = nowId?.let { id -> videos.firstOrNull { it.meta.id == id } }
     if (now != null) {
@@ -828,11 +830,21 @@ fun LazyListScope.queueTab(
             // How many, and how long they play together (files have no time).
             val waiting = queue.mapNotNull { id -> videos.firstOrNull { it.meta.id == id } }
             val total = waiting.filter { !it.meta.isFile }.sumOf { (it.meta.durationSec.toDouble() - it.positionSec).coerceAtLeast(0.0) }
-            GroupLabel(if (waiting.isEmpty()) "Up next" else listOfNotNull("Up next", "${waiting.size}", RowLines.length(total)).joinToString(" · "), Modifier.weight(1f))
+            GroupLabel(
+                when {
+                    waiting.isNotEmpty() -> listOfNotNull("Up next", "${waiting.size}", RowLines.length(total)).joinToString(" · ")
+                    then != null -> "Up next · from the course"
+                    else -> "Up next"
+                },
+                Modifier.weight(1f),
+            )
             if (queue.isNotEmpty()) RowAction("Clear", onClear, Modifier.padding(end = 12.dp))
         }
     }
-    if (rows.isEmpty()) {
+    // Nothing queued, but the course goes on by itself: say which lesson, so what plays next is never a surprise.
+    if (rows.isEmpty() && then != null) {
+        item("q-then") { QueueRow(then, onClick = { onOpenVideo(then.meta.id) }, onLongClick = { onMore(then.meta.id) }) }
+    } else if (rows.isEmpty()) {
         item("q-empty") {
             EmptyState(androidx.compose.material.icons.Icons.Rounded.QueueMusic, "Nothing is waiting", "Hold a lesson, then tap Play next. When a lesson ends, the next one starts.")
         }

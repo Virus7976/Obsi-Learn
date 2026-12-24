@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import app.obsi.core.data.SpeakerNames
 import app.obsi.core.data.TranscriptData
 import app.obsi.core.export.Captions
 import app.obsi.core.export.ChunkDownload
@@ -254,7 +255,7 @@ object LearnExport {
         // The transcript with the highlights marked, and the highlights alone.
         val n = ExportParts.marks(v)
         if (lines.isNotEmpty() || n > 0) {
-            val doc = ExportParts.lessonDoc(v, course?.title.orEmpty(), module?.title.orEmpty(), lesson, lines)
+            val doc = ExportParts.lessonDoc(v, course?.title.orEmpty(), module?.title.orEmpty(), lesson, lines, SpeakerNames.get(app).of(v.meta.id))
             if (lines.isNotEmpty()) out += ExportOption.document(doc, group = "Transcript", pictures = null)
             if (n > 0) out += ExportOption.document(
                 doc.onlyHighlights().copy(title = "$title highlights"), group = if (n == 1) "Highlight" else "Highlights", prefix = "hl-", pictures = null,
@@ -450,7 +451,7 @@ object LearnExport {
                 val lines = if (only != null) emptyList() else ExportParts.captionLines(app.library.loadTranscript(l.id)?.cues.orEmpty())
                 fun wanted(tag: String) = only == null || tag in only
                 if (only == null && v != null && (lines.isNotEmpty() || ExportParts.marks(v) > 0)) {
-                    entries += ExportZip.Entry.text("$base.md", ExportParts.lessonDoc(v, course.title, m.title, l, lines).markdown())
+                    entries += ExportZip.Entry.text("$base.md", ExportParts.lessonDoc(v, course.title, m.title, l, lines, SpeakerNames.get(app).of(v.meta.id)).markdown())
                     list += ExportParts.Link("Notes", "$base.md")
                 }
                 if (media && l.media.isNotBlank() && wanted(ExportParts.LESSON_TAG + l.id)) {

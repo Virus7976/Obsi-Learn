@@ -167,6 +167,8 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
         LearnNfc.register(this)
         // Notes list the words saved from each video, under its highlights.
         app.obsilearn.obsidian.NoteBuilder.vocab = { app.obsi.core.data.Vocabulary.get(this).everything() }
+        // Notes name the voices in a transcript the way you named them in the reader.
+        app.obsilearn.obsidian.NoteBuilder.speakerNames = { id -> SpeakerNames.get(this).of(id) }
         // The PDF library finds its own resource files through the app. It loads nothing until used.
         com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(applicationContext)
         app.obsi.core.share.SharedHighlights.source = ::sharedHighlights
@@ -1178,7 +1180,7 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
     }
 
     /**
-     * A file was read to the end: one more read, and it is done, so it leaves "Pick up where you left off".
+     * A file was read to the end: one more read, and it is done, so it leaves "Learning now".
      * The first time counts as a finish in the stats.
      */
     fun fileRead(id: String) {
@@ -1246,7 +1248,7 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
 
     // ---------- the home-screen widgets (the work is in obsi-core) ----------
 
-    /** The lessons Home lists under "Pick up where you left off", the one playing too. */
+    /** The lessons Home lists under "Learning now", the one playing too. */
     override suspend fun recent(context: android.content.Context, n: Int) = shownLessons()
         .filter { it.playlistId.isEmpty() && !it.done && it.positionSec > 5 && it.resumeSec > 0.0 }
         .sortedByDescending { maxOf(it.playedAt, it.updatedAt) }.take(n)
