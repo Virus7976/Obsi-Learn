@@ -62,7 +62,8 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
     val courseFolders: FolderSpace by lazy { learnFolders(podcasts = false) }
     val podcastFolders: FolderSpace by lazy { learnFolders(podcasts = true) }
 
-    private fun isFeed(c: app.obsilearn.data.Course) = courses.source(c.sourceId)?.kind == "feed"
+    /** A podcast you follow, not a course. */
+    internal fun isFeed(c: app.obsilearn.data.Course) = courses.source(c.sourceId)?.kind == "feed"
 
     private fun learnFolders(podcasts: Boolean) = FolderSpace(
         space = if (podcasts) "podcasts" else "courses",
@@ -162,7 +163,7 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
         super.onCreate()
         app.obsi.core.Brand.init(app.obsi.core.ObsiApp.Learn)
         app.obsi.core.ObsiStart.onCreate(this)
-        // NFC tags: ObsiLearn's own actions (its screens, a course, the next lesson, the queue).
+        // NFC tags: ObsiLearn's own actions (its screens, a course, the next lesson, the queue, a podcast).
         LearnNfc.register(this)
         // Notes list the words saved from each video, under its highlights.
         app.obsilearn.obsidian.NoteBuilder.vocab = { app.obsi.core.data.Vocabulary.get(this).everything() }
