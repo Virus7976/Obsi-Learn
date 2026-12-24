@@ -904,8 +904,12 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
             modifier = Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.displayCutout).padding(top = 6.dp, end = 6.dp),
             enter = fadeIn(), exit = fadeOut(),
         ) {
-            // Text only has no play button, so the way back rides on this one.
-            CornerBadge(backTo, corner = Alignment.BottomStart, out = (-8).dp) {
+            // Text only has no play button or time, so the way back is a quiet text button beside this one.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BackToReadout(
+                    backTo, style = MaterialTheme.typography.labelLarge, alignment = Alignment.CenterEnd,
+                    padding = PaddingValues(horizontal = 8.dp),
+                ) {}
                 IconButton(onClick = { immersive = false }) {
                     Icon(Icons.Rounded.FullscreenExit, "Leave full screen", tint = scheme.onSurface.copy(alpha = 0.35f))
                 }
