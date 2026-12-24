@@ -279,6 +279,19 @@ fun HomeScreen(
         app.setDone(id, !was)
         scope.undoNotice(snackbar, if (was) "Marked as not done" else "Marked as done") { app.setDone(id, was) }
     }
+    // A hold on a library row: a menu out of that row (VideoHoldMenu). One row's menu at a time.
+    var holdId by remember { mutableStateOf<String?>(null) }
+    var holdOpen by remember { mutableStateOf(false) }
+    var actionsStep by remember { mutableStateOf<String?>(null) }
+    val hold: (String) -> Unit = { holdId = it; holdOpen = true }
+    val holdMenu: @Composable (String) -> Unit = { id ->
+        if (holdId == id) VideoHoldMenu(
+            id, holdOpen, onDismiss = { holdOpen = false }, onOpen = onOpen,
+            onSheet = { step -> actionsInPlaylist = false; actionsStep = step; actionsFor = id },
+            onToggleDone = { toggleDone(it) },
+            notice = { said, undo -> scope.undoNotice(snackbar, said, undo) },
+        )
+    }
     // A swipe left on a library row pins it to the top of Home, or unpins it. Undo puts it back.
     fun togglePin(id: String) {
         val was = videos.firstOrNull { it.meta.id == id }?.pinned ?: return
@@ -374,7 +387,7 @@ fun HomeScreen(
             if (browsing && resumeAll.isNotEmpty()) {
                 item("resume-label") { SectionHeader("Pick up where you left off", resumeAll.size, limit = 3) { page = "resume" } }
                 items(resumeAll.take(3), key = { "r" + it.meta.id }) { v ->
-                    androidx.compose.foundation.layout.Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { SwipeDone(v.done, { toggleDone(v.meta.id) }, pinned = v.pinned, onPin = { togglePin(v.meta.id) }) { ContinueRow(v, onMoreVideo, ::toggleDone) { onOpen(v.meta.id) } } }
+                    androidx.compose.foundation.layout.Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { SwipeDone(v.done, { toggleDone(v.meta.id) }, pinned = v.pinned, onPin = { togglePin(v.meta.id) }) { ContinueRow(v, onMoreVideo, ::toggleDone, onHold = hold) { onOpen(v.meta.id) } }; holdMenu(v.meta.id) }
                 }
             }
 
@@ -459,7 +472,7 @@ fun HomeScreen(
             val pinnedRow = pinned.filter { it.meta.id != resumeAll.firstOrNull()?.meta?.id }
             if (browsing && pinnedRow.isNotEmpty()) {
                 item("pinned-label") { SectionHeader("Pinned", pinned.size, limit = 3) { page = "pinned" } }
-                items(pinnedRow.take(3), key = { "pn" + it.meta.id }) { v -> SwipeDone(v.done, { toggleDone(v.meta.id) }, pinned = v.pinned, onPin = { togglePin(v.meta.id) }) { VideoRow(v, onMoreVideo) { onOpen(v.meta.id) } } }
+                items(pinnedRow.take(3), key = { "pn" + it.meta.id }) { v -> androidx.compose.foundation.layout.Box { SwipeDone(v.done, { toggleDone(v.meta.id) }, pinned = v.pinned, onPin = { togglePin(v.meta.id) }) { VideoRow(v, onMoreVideo, onHold = hold) { onOpen(v.meta.id) } }; holdMenu(v.meta.id) } }
             }
             if (browsing && playlists.isNotEmpty()) {
                 item("pl-label") { SectionHeader("Playlists", playlists.size, limit = 3) { page = "playlists" } }
@@ -484,7 +497,7 @@ fun HomeScreen(
                 } else {
                     val list = (if (page == "pinned") pinned else resumeAll).filter { it.matchesQuery(query) }
                     if (list.isEmpty()) item("page-none") { Text("Nothing here matches.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    items(list, key = { "pg" + it.meta.id }) { v -> SwipeDone(v.done, { toggleDone(v.meta.id) }, pinned = v.pinned, onPin = { togglePin(v.meta.id) }) { VideoRow(v, onMoreVideo) { onOpen(v.meta.id) } } }
+                    items(list, key = { "pg" + it.meta.id }) { v -> androidx.compose.foundation.layout.Box { SwipeDone(v.done, { toggleDone(v.meta.id) }, pinned = v.pinned, onPin = { togglePin(v.meta.id) }) { VideoRow(v, onMoreVideo, onHold = hold) { onOpen(v.meta.id) } }; holdMenu(v.meta.id) } }
                 }
             }
 
@@ -556,7 +569,7 @@ fun HomeScreen(
                 scope.undoNotice(snackbar, n.first, n.second)
             }
         }
-        actionsFor?.let { id -> VideoActionsSheet(id, inPlaylist = actionsInPlaylist, pending = actionsMeta, onDismiss = { actionsFor = null }) }
+        actionsFor?.let { id -> VideoActionsSheet(id, inPlaylist = actionsInPlaylist, pending = actionsMeta, onDismiss = { actionsFor = null; actionsStep = null }, startStep = actionsStep) }
 
         StatusBarScrim()
         // The mini player rests on the tab bar, like Apple Music: what plays, then where you can go.
@@ -669,11 +682,11 @@ private val Color_scrim = androidx.compose.ui.graphics.Color(0xB3000000)
 
 /** One lesson in a list: its picture, its title, and one quiet line with what matters about it. */
 @Composable
-private fun VideoRow(v: SavedVideo, onMore: (String) -> Unit, onClick: () -> Unit) {
+private fun VideoRow(v: SavedVideo, onMore: (String) -> Unit, onHold: ((String) -> Unit)? = null, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     Row(
         Modifier.fillMaxWidth()
-            .combinedClickable(source, androidx.compose.material3.ripple(), onLongClick = { onMore(v.meta.id) }, onClick = onClick)
+            .combinedClickable(source, androidx.compose.material3.ripple(), onLongClick = { (onHold ?: onMore)(v.meta.id) }, onClick = onClick)
             .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -682,6 +695,8 @@ private fun VideoRow(v: SavedVideo, onMore: (String) -> Unit, onClick: () -> Uni
             Text(v.meta.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             val facts = listOfNotNull(
                 v.meta.author.takeIf { it.isNotBlank() },
+                // How long, or how much is left once started. A file's place is a word, so it has no time.
+                if (v.done || v.meta.isFile) null else RowLines.left(v.positionSec, v.meta.durationSec.toDouble()) ?: RowLines.length(v.meta.durationSec.toDouble()),
                 v.highlights.size.takeIf { it > 0 }?.let { if (it == 1) "1 highlight" else "$it highlights" },
                 "Done".takeIf { v.done },
                 "Clipped".takeIf { v.clippedAt > 0 },
@@ -703,7 +718,9 @@ private fun PlaylistLine(p: Playlist, videos: List<SavedVideo>, onClick: () -> U
         PlaylistThumb(p, videos, Modifier.width(104.dp))
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Text(p.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-            Text(if (p.videoIds.isEmpty()) "Empty" else videoCount(p.videoIds.size), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // How far through it you are, not just how big it is; an empty one says how to fill it.
+            val done = remember(p.videoIds, videos) { val ids = p.videoIds.toHashSet(); videos.count { it.meta.id in ids && it.done } }
+            Text(RowLines.list(p.videoIds.size, done, "Empty. Hold a lesson to add it"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -785,7 +802,7 @@ private fun tabIcon(id: String) = when (id) {
 
 /** A video you started: how far along it is, how much is left, and a button to call it finished. */
 @Composable
-private fun ContinueRow(v: SavedVideo, onMore: (String) -> Unit, onDone: (String) -> Unit, onClick: () -> Unit) {
+private fun ContinueRow(v: SavedVideo, onMore: (String) -> Unit, onDone: (String) -> Unit, onHold: ((String) -> Unit)? = null, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val scheme = MaterialTheme.colorScheme
     val total = v.meta.durationSec.toDouble()
@@ -794,7 +811,7 @@ private fun ContinueRow(v: SavedVideo, onMore: (String) -> Unit, onDone: (String
     val minutes = kotlin.math.ceil((total - v.positionSec).coerceAtLeast(0.0) / 60).toInt()
     Row(
         Modifier.fillMaxWidth()
-            .combinedClickable(source, androidx.compose.material3.ripple(), onLongClick = { onMore(v.meta.id) }, onClick = onClick)
+            .combinedClickable(source, androidx.compose.material3.ripple(), onLongClick = { (onHold ?: onMore)(v.meta.id) }, onClick = onClick)
             .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

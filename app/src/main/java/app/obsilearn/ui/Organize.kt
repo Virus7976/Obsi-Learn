@@ -200,7 +200,14 @@ fun LibraryControls(
  * [pending] is a video that is not in the library yet, for example one from the feed. The sheet can
  * show it and act on it. It joins the library only when you choose something that needs it.
  */
-fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: VideoMeta? = null, onDismiss: () -> Unit) {
+fun VideoActionsSheet(
+    videoId: String,
+    inPlaylist: Boolean = false,
+    pending: VideoMeta? = null,
+    onDismiss: () -> Unit,
+    /** A step to open at ("pick", "export", "analyze", "remove"), for a hold menu row that goes deeper. Back goes to the first page. */
+    startStep: String? = null,
+) {
     val app = LocalApp.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val videos by app.library.videos.collectAsState()
@@ -217,7 +224,7 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Vid
     val scope = rememberCoroutineScope()
     // Looking costs nothing. A choice that needs the video in the library puts it there first.
     fun act(block: () -> Unit) { if (inLib) block() else scope.launch { if (app.addToLibrary(videoId)) block() } }
-    var step by remember(videoId) { mutableStateOf<String?>(null) }
+    var step by remember(videoId) { mutableStateOf(startStep) }
     // A step opened from More goes back to More; one opened from the first page goes back there.
     var parent by remember(videoId) { mutableStateOf<String?>(null) }
     fun go(to: String) { parent = step; step = to }
@@ -392,12 +399,14 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Vid
                     // Type a few letters to find one, like Obsidian's quick switcher. What you type can be a new one.
                     var find by remember(videoId) { mutableStateOf("") }
                     val typed = find.trim()
-                    val shownLists = if (typed.isEmpty()) playlists.sortedByDescending { videoId in it.videoIds }.take(8)
+                    // The lists it is in first, then the one you add to most, so the usual pick is the first chip.
+                    val usual = remember(playlists) { Usual.guess(ctx, Usual.LIST, playlists.map { it.id }) }
+                    val shownLists = if (typed.isEmpty()) playlists.sortedWith(compareByDescending<Playlist> { videoId in it.videoIds }.thenByDescending { it.id == usual }).take(8)
                     else playlists.mapNotNull { p -> Omni.fuzzy(p.title, typed)?.let { p to it.score } }.sortedByDescending { it.second }.map { it.first }.take(12)
                     if (playlists.isNotEmpty()) PillField(find, { find = it }, "Find or make a playlist", onDone = {
                         val hit = shownLists.firstOrNull()
-                        if (hit != null) app.playlists.addVideo(hit.id, videoId)
-                        else if (typed.isNotEmpty()) app.playlists.addVideo(app.playlists.create(typed).id, videoId)
+                        if (hit != null) { app.playlists.addVideo(hit.id, videoId); Usual.used(ctx, Usual.LIST, hit.id) }
+                        else if (typed.isNotEmpty()) app.playlists.create(typed).let { p -> app.playlists.addVideo(p.id, videoId); Usual.used(ctx, Usual.LIST, p.id) }
                         find = ""
                     })
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -405,12 +414,12 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Vid
                             val inIt = videoId in p.videoIds
                             FilterChip(
                                 selected = inIt,
-                                onClick = { if (inIt) app.playlists.removeVideo(p.id, videoId) else app.playlists.addVideo(p.id, videoId) },
+                                onClick = { if (inIt) app.playlists.removeVideo(p.id, videoId) else { app.playlists.addVideo(p.id, videoId); Usual.used(ctx, Usual.LIST, p.id) } },
                                 label = { Text(p.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             )
                         }
                         if (typed.isNotEmpty() && playlists.none { it.title.equals(typed, true) }) androidx.compose.material3.AssistChip(
-                            onClick = { app.playlists.addVideo(app.playlists.create(typed).id, videoId); find = "" },
+                            onClick = { app.playlists.create(typed).let { p -> app.playlists.addVideo(p.id, videoId); Usual.used(ctx, Usual.LIST, p.id) }; find = "" },
                             label = { Text("New playlist \"$typed\"", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             leadingIcon = { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)) },
                         ) else if (typed.isEmpty()) androidx.compose.material3.AssistChip(
@@ -432,6 +441,7 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Vid
         "playlist" -> TextStep("New list", placeholder = "For example: Read this week", saveLabel = "Create", onBack = { back() }) { name ->
             val p = app.playlists.create(name)
             app.playlists.addVideo(p.id, videoId)
+            Usual.used(ctx, Usual.LIST, p.id)
             back()
         }
         "export" -> LearnExport.LessonExportPanel(videoId, onBack = { back() })
@@ -450,6 +460,51 @@ fun RemoveVideoDialog(onKeep: () -> Unit, onRemove: () -> Unit) {
     SmoothSheet(onDismissRequest = onKeep, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         ConfirmStep("Remove this lesson?", "Its highlights and saved audio are removed from this phone. Your Obsidian note stays.", "Remove", "Keep", onBack = onKeep, yes = onRemove)
     }
+}
+
+/**
+ * What a hold on a library row opens: a menu growing out of the row ([LibraryHoldMenu]), in the same order as in
+ * ObsiTube and ObsiRead. "Add to" the list you used last is one tap, with Undo ([notice]). A deeper row opens the
+ * lesson's sheet at that step through [onSheet]; null opens its first page.
+ */
+@Composable
+fun VideoHoldMenu(
+    videoId: String,
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    onOpen: (String) -> Unit,
+    onSheet: (String?) -> Unit,
+    onToggleDone: (String) -> Unit,
+    notice: (String, () -> Unit) -> Unit,
+) {
+    val app = LocalApp.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val videos by app.library.videos.collectAsState()
+    val playlists by app.playlists.all.collectAsState()
+    val v = videos.firstOrNull { it.meta.id == videoId } ?: return
+    val lastId = remember(expanded, playlists) { Usual.guess(ctx, Usual.LIST, playlists.map { it.id }) }
+    val last = playlists.firstOrNull { it.id == lastId }?.takeIf { videoId !in it.videoIds }
+    val analyze = rememberAnalyzeState("learn:$videoId", v.meta.title.ifBlank { "Lesson" })
+    // A file or a reading lesson is read, not played.
+    val readOnly = v.meta.isFile || app.courses.find(videoId)?.third?.media?.isBlank() == true
+    LibraryHoldMenu(
+        expanded, onDismiss,
+        open = HoldItem(if (readOnly) "Open" else "Play", Icons.Rounded.PlayArrow) { onOpen(videoId) },
+        playNext = if (readOnly) null else HoldItem(QueueWords.next, Icons.AutoMirrored.Rounded.PlaylistPlay) { app.queue.playNext(videoId) },
+        addToLast = last?.let { p ->
+            HoldItem("Add to ${p.title}", Icons.AutoMirrored.Rounded.PlaylistAdd) {
+                app.playlists.addVideo(p.id, videoId)
+                Usual.used(ctx, Usual.LIST, p.id)
+                notice("Added to ${p.title}") { app.playlists.removeVideo(p.id, videoId) }
+            }
+        },
+        addTo = HoldItem(if (last != null) "Add to another playlist…" else "Add to a playlist…", Icons.AutoMirrored.Rounded.PlaylistAdd) { onSheet("pick") },
+        done = HoldItem(if (v.done) "Mark as not done" else "Mark as done", Icons.Rounded.CheckCircle) { onToggleDone(videoId) },
+        analyze = analyze, analyzeKey = "learn:$videoId", onAnalyze = { onSheet("analyze") },
+        saveShare = HoldItem("Save and share…", Icons.Rounded.IosShare) { onSheet("export") },
+        more = HoldItem("More…", Icons.Rounded.MoreHoriz) { onSheet(null) },
+        remove = HoldItem("Remove", Icons.Rounded.Delete, danger = true) { onSheet("remove") },
+    )
 }
 
 /** Category and tags of one lesson, saved as you type. Lives in Edit details, so a hold menu never asks you to type. */
@@ -741,14 +796,17 @@ fun LazyListScope.queueTab(
     }
     item("q-label") {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            GroupLabel("Up next", Modifier.weight(1f))
+            // How many, and how long they play together (files have no time).
+            val waiting = queue.mapNotNull { id -> videos.firstOrNull { it.meta.id == id } }
+            val total = waiting.filter { !it.meta.isFile }.sumOf { (it.meta.durationSec.toDouble() - it.positionSec).coerceAtLeast(0.0) }
+            GroupLabel(if (waiting.isEmpty()) "Up next" else listOfNotNull("Up next", "${waiting.size}", RowLines.length(total)).joinToString(" · "), Modifier.weight(1f))
             if (queue.isNotEmpty()) RowAction("Clear", onClear, Modifier.padding(end = 12.dp))
         }
     }
     val rows = queue.mapNotNull { id -> videos.firstOrNull { it.meta.id == id } }
     if (rows.isEmpty()) {
         item("q-empty") {
-            EmptyState(androidx.compose.material.icons.Icons.Rounded.QueueMusic, "Nothing is waiting", "Hold a lesson, then tap Queue. When a lesson ends, the next one starts.")
+            EmptyState(androidx.compose.material.icons.Icons.Rounded.QueueMusic, "Nothing is waiting", "Hold a lesson, then tap Play next. When a lesson ends, the next one starts.")
         }
     }
     items(rows, key = { "q" + it.meta.id }) { v ->
@@ -790,7 +848,12 @@ fun QueueRow(v: SavedVideo, onClick: () -> Unit, onLongClick: (() -> Unit)? = nu
         )
         Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(v.meta.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-            Text(v.meta.author, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // Who, and how long it plays (or how much is left), so the queue's length reads at a glance.
+            val time = if (v.done || v.meta.isFile) null else RowLines.left(v.positionSec, v.meta.durationSec.toDouble()) ?: RowLines.length(v.meta.durationSec.toDouble())
+            Text(
+                listOfNotNull(v.meta.author.takeIf { it.isNotBlank() }, time).joinToString("  ·  "),
+                maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             OfflineBadge(v.meta.id)
         }
         trailing()

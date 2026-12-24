@@ -320,7 +320,8 @@ fun AppRoot(app: ObsiLearnApp, incomingLink: String?, onLinkConsumed: () -> Unit
                             onBack = { pop() },
                             onEditTemplate = { push(Screen.Template(it)) },
                             appPages = listOf(
-                                SettingsEntry("learn", "Courses and transcripts", "Sources, transcripts, offline", Icons.Rounded.School),
+                                // How many courses, at a glance.
+                                SettingsEntry("learn", "Courses and transcripts", "Sources, transcripts, offline", Icons.Rounded.School, app.courses.state.collectAsState().value.courses.count { !it.hidden && !isPodcast(app, it) }.let { n -> if (n == 1) "1 course" else "$n courses" }),
                                 SettingsEntry("vaultnotes", "Vault notes", "Course progress notes in your vault", Icons.Rounded.Description),
                                 SettingsEntry("listen", "Read aloud", "Voice, speed, offline audio", Icons.Rounded.Headphones),
                             ),
