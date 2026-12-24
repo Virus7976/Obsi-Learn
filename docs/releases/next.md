@@ -29,3 +29,83 @@
 - NFC tags: new step Play a podcast. It picks up the episode you were in, else plays the newest you have not heard, from one show or any.
 - NFC tags: Open a course lists the courses you played last first.
 - Back to now now sits on the time under the title (and on the time by the seek bar): it turns accent with ⌖; tap it to go back. The floating dot is gone.
+- Tag ideas only set up steps that can work: Gym plays your queue when you have no playlists, Kitchen reads Up next when you follow no podcasts, Study leaves out the course when you have none.
+- Study tags made in another app now find your courses even when ObsiLearn was closed.
+- "Back to now" by the play controls shortens to fit instead of running into the Back 10 seconds button.
+- Open today's daily note from a tag never makes a second copy of the note.
+- With AI set up, ⋮ in the reader has its own Analyze… row: analyze your highlights, run a deep analysis or open past ones, one tap from the page.
+- When an analysis is ready to review, a ring shows on ⋮ and the row says Analysis ready to review; tapping it opens the review.
+- Search for analyze, deep or AI to find your analyses, or how to set AI up.
+- Analyses sits under More on Home, beside Highlights, with how many wait for review.
+- In Save and share, tap Select on a group (clips, chapters, files) to tick several, then Save them all in one go or Share them as one zip. All picks every one of the kind you ticked.
+- Hold a row in Save and share for its options: Save as, Rename, and for a clip, move its start or end a second at a time.
+- Save and share in a lesson's hold menu says what it holds: video, sound, transcript, notes and more.
+- Deep analysis uses far fewer AI tokens: repeated caption lines are dropped, the shared part of each request is cached, and running it again reuses the parts that did not change.
+- Deep analysis runs wholly on the service you pick for big jobs, so DeepSeek on its own works; long DeepSeek answers no longer time out or go over its limits.
+- Everything a deep analysis finds is kept on the phone, so the same item never has to be analysed again.
+- Everything AI learns about an item is kept on the phone and in your vault (Obsi/ObsiLearn/Knowledge), so it never has to read it again. The Clips plugin on the computer reads the same files.
+- What AI did: Settings › AI lists every AI job with what it was about, the model, tokens and cost, what it made, and Undo where it can be taken back.
+- Ask a question in search ("who is…", "what does … say about…"): answered from what you have read and watched, with numbered sources that open the right place. Save the answer as a note.
+- Search shows "Everything about X" for people, places and ideas AI found, across every item.
+- Analyze shows the model and about what it will cost before it runs, and how many parts were reused after.
+- Fewer AI calls: tags, fields and highlight context reuse what was already worked out.
+- Lessons keep their course and lesson names in the knowledge file.
+- The Analyze sheet no longer says Analyze twice.
+- With no highlights yet, the Analyze sheet still shows Analyze my highlights and says how to make one, so it is clear why only Deep analysis can run.
+- An item AI worked on (context, tags, fields) but never analysed shows What AI did in its Analyze rows, to see or undo what it made.
+- Hold an item in the library for Analyze… too (with AI set up), the same as ⋮ in the reader. It says when an analysis is running or ready to review.
+- Rename in Save and share starts with the words you added last time ("Lecture " before the name, say), so one tap names it the same way.
+- While picking in a Save and share group, All picks the kind you saved last time ("All MP4").
+- Every pick bar has All right in the bar, as in Save and share, instead of Select all inside ⋮.
+- On the Highlights page, hold a card for its options (the same menu as its ⋮), with Select several at the end. While picking, the bar says how many are picked and has All and None.
+- A hold on an action row in Save and share no longer opens an empty menu.
+- A playlist row says how many of its lessons are done, and an empty playlist says how to add to it.
+- In Save and share, after you nudge a clip, pick another quality or rename a row, a tap saves the new file instead of opening the one saved before.
+- While picking in Save and share, TalkBack says whether each row is ticked.
+- Cancel on Save N stops before the next file starts.
+- With AI set up only for big jobs (DeepSeek on its own, say), Analyze my highlights and Ask work instead of saying to set up AI.
+- An item's knowledge file in the vault keeps one name, so a changed title never leaves a second, stale copy for Clips, and the file never grows past what Clips reads.
+- Ask's "who is…" answer quotes the item it lists first, and a saved answer whose question has a backslash or quotes keeps its properties in Obsidian.
+- A deep analysis no longer fails when AI quotes a very long passage written short with "…".
+- Search with AI results is quicker: what AI knows is read once, not on every letter.
+- Hold a lesson on Home for a menu that opens out of the row: Play (Open for a file), Play next, Add to the playlist you used last (one tap, with Undo), Add to another playlist, Mark as done, Analyze (with AI set up), Save and share, More and Remove. Same order as ObsiTube and ObsiRead.
+- Add to a playlist shows the one you add to most first.
+- The sleep timer you set last sits right after Off.
+- A lesson row and a queue row say how long it is, or how much is left; Up next shows how long the queue plays.
+- A playlist row says how many lessons are done; an empty one says how to fill it.
+- Settings › Courses and transcripts shows how many courses you have.
+- An answer you asked for, found in another Obsi app's search, opens its Ask page in ObsiLearn instead of an empty screen.
+- Hold a lesson in a course for the same menu as on Home, with Select several last to tick more lessons. While picking, a hold still picks.
+- Hold a lesson in search for its menu, as on Home.
+- A lesson row's second line says how much is left first, then highlights, then who made it. In a course, Audio, Offline and times watched come after.
+- Rows in every list use the same dot between their parts. A queue row says how long first.
+- Settings: Read aloud shows the voice and speed; Vault notes shows the notes folder, or Off.
+- A lesson's More page has What AI did for this when AI made or found anything for it.
+- Adding picked lessons to a playlist from a course lists the playlist you used last first.
+- With the search box empty, your last 5 searches sit at the top. Tap one to search again, hold it to forget it (with Undo).
+- A search you only read the results of is remembered too when you close search, as long as it found something.
+- In search, a hold menu's Add to a playlist and Mark as done show Undo on the search sheet, not a short pop-up.
+- The app icon's Continue shortcut says what it opens: "Continue" and the lesson's name.
+- Opening a lesson from Continue, a widget or the notification puts the transcript at your place, not at the top.
+- When every lesson in a course is done, one row at the bottom opens the next course with lessons left, or hides this one (with Undo).
+- When every lesson in a playlist is done, one row at the bottom opens the next playlist with something left.
+- With only one playlist, a lesson's hold menu offers Add to it in one tap.
+- The time under the title in the player shows only your place until the length is known, and never wraps onto two lines.
+- Pick up where you left off says how much is left the same way as other rows ("2 h 13 min left" rather than "133 min left"), with highlights before who made it. A file says how far you are and how long is left.
+- A lesson's sheet says how many times you watched it (read, for a file) and whether it was clipped.
+- In a lesson's sheet, Add to a playlist says where it is under the name ("In Design", "Not in a playlist") instead of a cut-off name at the side.
+- An empty Up next shows only Nothing is waiting, without a label over nothing.
+- The search box hint is short enough to read whole: Search lessons, highlights, notes.
+- Settings: Highlights shows the layout each highlight is written in; Weekly note shows On or Off.
+- A Queue tab shows up by itself while a lesson plays or waits in the queue, like ObsiTube's.
+- With nothing queued, the Queue tab shows which lesson the course goes on to next.
+- Pick up where you left off is now called Learning now.
+- In the player's top bar, when the running ObsiTime timer would squeeze the title, the timer stays as the ring round ⋮ and the title keeps its words.
+- Speaker changes show in lesson transcripts: each new voice starts a new paragraph with a small mark in its colour, two colours taking turns.
+- Hold a speaker mark to name that voice; the name goes on every turn of it, and Name only this turn fixes one.
+- Copying or saving a highlight across a change of voice keeps each voice on its own line, with the name in front when you gave one.
+- The transcript in your vault note and in Save and share starts a new paragraph at each change of voice, names in bold.
+- Settings › Reading › Show speaker changes turns it off.
+- Deep analysis now compiles a lesson by topic, with time links to every spot, and lays out a lesson as concepts, key terms and check-yourself questions.
+- The analysis review shows the topics; tap a time to jump there in the lesson.
+- A finished analysis has "Add to ObsiRead Books": the analysis becomes a book in ObsiRead, every point linked back to its time in the lesson.
