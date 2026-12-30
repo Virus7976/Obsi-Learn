@@ -1,2 +1,3 @@
 - Context for a highlight is no longer one fixed form: it says only what you need for that exact passage, as short as it can be, with extra lines only when there is something worth adding.
 - Context never guesses: when the text does not show who speaks or what is going on, it says so instead of making something up.
+- Settings › Reading › Pictures in word lookup turns off the Wikipedia picture when you look up a word.
