@@ -1,0 +1,1 @@
+- Deep analyses read like a short book: chapters by idea, never a play-by-play.
