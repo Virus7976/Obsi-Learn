@@ -1,0 +1,1 @@
+- Settings › Sync has new choices shared by all Obsi apps: sync when you unlock the phone, sync every 5, 15, 30 or 60 minutes, and a priority for each app (High, Normal, Off). Only the High app syncs on its own, so the apps do not all sync at once.
