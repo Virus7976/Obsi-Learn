@@ -1,1 +1,7 @@
 - The "Syncs your vault when you unlock" notice no longer comes back after you swipe it away. Tap it to hide it for good; sync keeps working.
+- Unlocking the phone no longer shows a sync notice: syncs that run by themselves stay quiet, and if one fails you hear about it at most once every 4 hours. Sync now still shows Syncing, then Synced.
+- Swipe away the quiet "Syncs your vault when you unlock" notice and it stays gone for good.
+- The daily Review reminder is worded a little differently each day, and only one Obsi app sends it, not one per app: the first that has its reminder set up (an app you never opened does not count).
+- New Settings › Notifications: pick Varied or Plain wording. It applies to every Obsi app, with an example and a link to the phone's notification settings.
+- The New episodes, Finish your note and Lesson done notices are worded differently each time and use the real show and lesson names. Lesson done can name the next lesson.
+- New episodes, a note to finish and the Review reminder stack under one summary when two or more are showing.
