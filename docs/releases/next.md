@@ -3,3 +3,5 @@
 - Long analyses come out whole and cost less; new setting Pause while looking up.
 - Deep analyses read like a short book: chapters by idea, never a play-by-play.
 - Long analyses come out whole and cost less; new setting Pause while looking up.
+- Deep analyses read like a short book: chapters by idea, never a play-by-play.
+- Long analyses come out whole and cost less; new setting Pause while looking up.
