@@ -1,0 +1,1 @@
+- Pictures pasted into an Excalidraw drawing now show in the drawing, not as grey boxes.
