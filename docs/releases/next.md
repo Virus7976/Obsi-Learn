@@ -1,0 +1,1 @@
+- The "Syncs your vault when you unlock" notice no longer comes back after you swipe it away. Tap it to hide it for good; sync keeps working.
