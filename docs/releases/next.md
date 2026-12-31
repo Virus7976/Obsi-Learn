@@ -5,3 +5,4 @@
 - New Settings › Notifications: pick Varied or Plain wording. It applies to every Obsi app, with an example and a link to the phone's notification settings.
 - The New episodes, Finish your note and Lesson done notices are worded differently each time and use the real show and lesson names. Lesson done can name the next lesson.
 - New episodes, a note to finish and the Review reminder stack under one summary when two or more are showing.
+- Fixed: "Update source answered 403". When GitHub's hourly limit is used up, the update check reads the public release page instead.
