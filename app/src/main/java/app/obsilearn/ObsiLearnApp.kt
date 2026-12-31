@@ -1277,13 +1277,19 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
             if (n.media.isBlank()) app.obsi.core.notify.NoticeAct(KIND_NEXT, n.id, label = "Next lesson", open = app.obsi.core.notify.ObsiNotify.openItem(this, n.id))
             else app.obsi.core.notify.NoticeAct(KIND_NEXT, n.id, label = "Next lesson", onLock = true)
         }
+        // Said a new way each time (Settings › Notifications › Wording); the lock screen keeps "Lesson done".
+        val full = app.obsi.core.notify.NoticeRules.itemTitle(v.meta.title, false, "Lesson done")
+        val said = app.obsi.core.notify.ObsiWords.say(
+            this, app.obsi.core.notify.NoticePools.LESSON_DONE, app.obsi.core.notify.NoticePools.lessonDone,
+            app.obsi.core.notify.NoticePools.item(v.meta.title, full, next?.takeIf { it.id !in app.obsilearn.ui.privateLessonIds(this) }?.let { library.get(it.id)?.meta?.title }),
+        )
         app.obsi.core.notify.ItemNotices.post(
             this,
             app.obsi.core.notify.ItemNotice(
                 id = app.obsi.core.notify.NoticeIds.DONE,
                 tag = endedId,
-                title = "Lesson done",
-                text = app.obsi.core.notify.NoticeRules.itemTitle(v.meta.title, false, "Lesson done"),
+                title = said?.title ?: "Lesson done",
+                text = said?.text ?: full,
                 lockTitle = "Lesson done",
                 open = app.obsi.core.notify.ObsiNotify.openItem(this, endedId),
                 reply = app.obsi.core.notify.NoticeReply(KIND_STUCK, endedId, label = "What stuck?", hint = "One thing to remember"),

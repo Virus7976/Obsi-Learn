@@ -7,7 +7,11 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import app.obsi.core.ReviewReminders
+import app.obsi.core.notify.NoticeIds
+import app.obsi.core.notify.NoticePools
 import app.obsi.core.notify.ObsiNotify
+import app.obsi.core.notify.ObsiReminders
+import app.obsi.core.notify.ObsiWords
 import app.obsilearn.data.PodcastSmarts
 import app.obsilearn.ui.privateLessonIds
 import kotlinx.coroutines.launch
@@ -23,7 +27,7 @@ object EpisodeDigest {
     const val ACTION = "app.obsilearn.EPISODES"
     const val EXTRA_PODCASTS = "obsilearn.open_podcasts"
     private const val CHANNEL = "episodes"
-    private const val NOTIFICATION = 7410
+    private const val NOTIFICATION = NoticeIds.EPISODES
 
     /** Sets the daily alarm to match the settings. Safe to call again and again. */
     fun schedule(context: Context, on: Boolean, hour: Int) =
@@ -64,18 +68,33 @@ object EpisodeDigest {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val title = PodcastSmarts.digestTitle(eps.size)
+        // Said a new way each day (Settings › Notifications › Wording), from what really came out.
+        val plain = PodcastSmarts.digestTitle(eps.size)
+        val line = PodcastSmarts.digestLine(eps)
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        val said = ObsiWords.say(
+            context, NoticePools.EPISODES, NoticePools.episodes,
+            mapOf(
+                "eps" to plain, "count" to eps.size.toString(), "shows" to line,
+                "show" to NoticePools.name(eps.firstOrNull()?.show.orEmpty()), "part" to NoticePools.partOf(hour),
+            ),
+        )
+        val title = said?.title ?: plain
+        val text = said?.text?.ifBlank { null } ?: line
         val style = NotificationCompat.InboxStyle().setBigContentTitle(title)
         PodcastSmarts.digestLines(eps).forEach { style.addLine(it) }
         if (eps.size > 6) style.setSummaryText("and ${eps.size - 6} more")
         val b = ObsiNotify.builder(context, CHANNEL, R.drawable.ic_highlight)
             .setContentTitle(title)
-            .setContentText(PodcastSmarts.digestLine(eps))
+            .setContentText(text)
             .setStyle(style)
             .setContentIntent(open)
             .setNumber(eps.size)
             .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setGroup(ObsiReminders.GROUP)
         nm.notify(NOTIFICATION, b.build())
+        ObsiReminders.settle(context, CHANNEL, R.drawable.ic_highlight)
         return true
     }
 }

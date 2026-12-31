@@ -2,6 +2,9 @@ package app.obsilearn
 
 import app.obsi.core.notify.NoticeIds
 import app.obsi.core.notify.ObsiNotify
+import app.obsi.core.notify.NoticePools
+import app.obsi.core.notify.ObsiReminders
+import app.obsi.core.notify.ObsiWords
 import app.obsi.core.*
 import app.obsi.core.data.*
 import app.obsi.core.obsidian.*
@@ -34,25 +37,35 @@ object SaveAsk {
             ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
         val video = app.library.get(id) ?: return
-        val nm = app.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Notes to finish", NotificationManager.IMPORTANCE_DEFAULT))
+        val nm = ObsiNotify.ensure(
+            app, CHANNEL, "Notes to finish", NotificationManager.IMPORTANCE_DEFAULT,
+            "When a lesson saved in the background still needs your details.",
+        ) ?: return
         val open = PendingIntent.getActivity(
             app, NOTIFICATION, Intent(app, MainActivity::class.java).putExtra(EXTRA_SAVE, id)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        val plain = "Finish your note"
+        val said = ObsiWords.say(
+            app, NoticePools.SAVE_ASK, NoticePools.saveAsk,
+            NoticePools.item(video.meta.title, video.meta.title),
+        )
         val b = ObsiNotify.builder(app, CHANNEL, R.drawable.ic_highlight)
-            .setContentTitle("Finish your note")
-            .setContentText("Add your details to save ${video.meta.title}.")
+            .setContentTitle(said?.title ?: plain)
+            .setContentText(said?.text ?: "Add your details to save ${video.meta.title}.")
             .setContentIntent(open)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)
+            .setGroup(ObsiReminders.GROUP)
         // A locked phone says a note waits, not which lesson.
-        ObsiNotify.lockScreenSafe(app, b, CHANNEL, "Finish your note", icon = R.drawable.ic_highlight)
+        ObsiNotify.lockScreenSafe(app, b, CHANNEL, plain, icon = R.drawable.ic_highlight)
         nm.notify(NOTIFICATION, b.build())
+        ObsiReminders.settle(app, CHANNEL, R.drawable.ic_highlight)
     }
 
     fun clear(app: ObsiLearnApp) {
         app.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION)
+        ObsiReminders.settle(app, CHANNEL, R.drawable.ic_highlight)
     }
 }
