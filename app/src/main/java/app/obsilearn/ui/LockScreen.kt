@@ -18,6 +18,8 @@ class AppLockHost(private val app: ObsiLearnApp) : LockScreenHost {
     override val playing = app.player.state.map { it.toLock() }
     override val playingNow get() = app.player.state.value.toLock()
     override fun skip(deltaSec: Double) { app.player.skip(deltaSec) }
+    // Previous and Next between songs in the queue, on the lock screen player.
+    override val queuePlayer get() = app.player
     override fun seekTo(sec: Double) = app.player.seekTo(sec)
     override fun toggle() { app.player.toggle() }
     override val library get() = app.library.videos

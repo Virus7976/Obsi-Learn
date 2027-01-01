@@ -405,6 +405,13 @@ class ObsiLearnApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.
             queue.remove(ended); queue.started(started)
             advanced.tryEmit(started)
         }
+        // Previous went back: a lesson you left from your own queue goes back to its front, so Next plays it again.
+        // With no queue, Next is the course's next lesson, which is the one you left.
+        player.onWentBack = { left, started ->
+            if (queue.ids.value.isNotEmpty()) queue.putFirst(listOf(left))
+            queue.nowPlaying(started)
+            advanced.tryEmit(started)
+        }
         appScope.launch(kotlinx.coroutines.Dispatchers.Main) { queue.ids.collect { player.queueChanged() } }
         // No screen of the app on show: only the sound plays, so the phone does not fetch and draw a hidden picture.
         // The lock screen player does not count as the app on show.
