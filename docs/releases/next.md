@@ -1,0 +1,1 @@
+- Sources stay in the app, and repost channels are never named as the speaker.
